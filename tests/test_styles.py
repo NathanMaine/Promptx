@@ -331,6 +331,19 @@ class StageSplit(unittest.TestCase):
         for line in S.STOP_RULES_BLOCK.splitlines()[1:]:
             self.assertEqual(S.lint(line.split(":", 1)[1], o), [], line)
 
+    def test_tilde_fence_is_masked(self):
+        t = "### Stage 1: A\n~~~md\n## Stage 9: Example\n~~~\n\n### Stage 2: B\nDo B."
+        self.assertEqual(len(S.split_stages(t)["stages"]), 2)
+
+    def test_added_rules_survive_an_unclosed_fence(self):
+        on = S.normalize({"shape": "stages", "small_model": True, "addons": ["loop_guard"]})
+        cut = "### Stage 1: A\nDo A.\n\n### Stage 2: B\n```js\nlet x = 1"
+        t, added = S.ensure_stop_rules(cut, on)
+        self.assertTrue(added)
+        p = S.split_stages(t, attach_rules=True)
+        self.assertTrue(p["rules_attached"])
+        self.assertTrue(all(s["text"].endswith(S.STOP_RULES_BLOCK) for s in p["stages"]))
+
     def test_fewer_than_two_stages_is_one_box(self):
         self.assertIsNone(S.split_stages("### Stage 1: only\ndo it"))
         self.assertIsNone(S.split_stages("no stages here"))
@@ -369,6 +382,10 @@ class ProjectMap(unittest.TestCase):
             p = server.promptx_index.cache_path(self.IDX["root"], pathlib.Path(d))
             p.parent.mkdir(parents=True, exist_ok=True)
             p.write_text(json.dumps(self.IDX))
+            empty = dict(self.IDX, root="/empty", files={})
+            pe = server.promptx_index.cache_path("/empty", pathlib.Path(d))
+            pe.write_text(json.dumps(empty))
+            self.assertEqual(server.project_map("/empty", "summary")["file_count"], 0)
             r = server.project_map(self.IDX["root"], "summary")
             self.assertEqual((r["mode"], r["file_count"]), ("summary", 4))
             r = server.project_map(self.IDX["root"], "full")

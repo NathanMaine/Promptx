@@ -49,6 +49,11 @@ Notable changes. Bug detail — symptom, diagnosis, fix — lives in
 - The map viewer clears after a rescan instead of showing the old map.
 
 ### Fixed (CodeRabbit review)
+- An empty index shows "0 files" in the map viewer instead of "not indexed".
+- Promptx-added STOP RULES close an unfinished code fence first, so they are
+  still attached to every stage when the output was cut off mid-code.
+- Tilde (`~~~`) code fences are masked like backtick fences.
+- A slow map response can no longer appear after you switched folders.
 - Single reply no longer accepts Plan then wait, Test first, Ask before
   guessing or Loop guard, which need tools or follow-up it forbids.
 - Preset history copies are numbered in sequence instead of by clock, so a

@@ -614,7 +614,8 @@ _STAGE = re.compile(r"^#{1,4}[ \t]*\**[ \t]*Stage[ \t]+(\d+)\b[^\n]*$", re.M | r
 # such as "Stop rules apply here" inside a stage is never cut out.
 _RULES = re.compile(r"^[ \t]*(?:#{1,4}[ \t]*)?\**[ \t]*STOP RULES\b[^\n]*$", re.M)
 _HEADING = re.compile(r"^#{1,4}[ \t]+\S", re.M)
-_FENCE = re.compile(r"```.*?(?:```|\Z)", re.S)
+# Backtick or tilde fences; an unclosed fence runs to the end, as in CommonMark.
+_FENCE = re.compile(r"(```|~~~).*?(?:\1|\Z)", re.S)
 
 
 def _mask_fences(text):
@@ -635,7 +636,13 @@ def ensure_stop_rules(text, o):
     STOP RULES out even when asked. Returns (text, added)."""
     if "loop_guard" not in o["addons"] or _RULES.search(_mask_fences(text or "")):
         return text, False
-    return (text.rstrip() + "\n\n" + STOP_RULES_BLOCK), True
+    text = text.rstrip()
+    # Output cut off inside a code fence: close it, or the rules would land
+    # inside the fence and be invisible to split_stages.
+    for fence in ("```", "~~~"):
+        if len(re.findall(r"^[ \t]*" + fence, text, re.M)) % 2:
+            text += "\n" + fence
+    return text + "\n\n" + STOP_RULES_BLOCK, True
 
 
 def split_stages(text, attach_rules=False):

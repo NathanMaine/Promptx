@@ -381,8 +381,12 @@ def project_map(ctx_dir, mode):
     if not d:
         return {"error": "pick a project folder first"}
     idx = promptx_index.load_index(d, INDEX_DIR)
-    if not idx or not idx.get("files"):
+    if not idx:
         return {"error": "this folder is not indexed yet: scan it first"}
+    if not idx.get("files"):
+        # indexed, but nothing in it: say so rather than "not indexed"
+        return {"text": f"Project: {idx.get('root', d)}\nThe index has 0 files.",
+                "mode": "full" if mode == "full" else "summary", "file_count": 0}
     full = mode == "full"
     try:
         text = promptx_index.render(idx) if full else promptx_styles.map_summary(idx)
@@ -727,7 +731,7 @@ function pushHint(d){
     ? ', or run <code>promptx -c '+esc(d)+' --scan --push</code> on that machine' : '';
   return 'click <b>Pick folder on this computer…</b> and pick it'+cli}
 /* step 1 -> step 2 link: which folder the prompt will use, and the map viewer */
-let mapFor='';
+let mapFor='',mapSeq=0;
 function drawUse(){
   const d=$('dir').value.trim(),f=curFolder();
   /* Fix my writing and Image prompt never use a project folder */
@@ -735,16 +739,17 @@ function drawUse(){
   $('usename').textContent=d.replace(/\/+$/,'').split('/').pop()+
     (f&&f.indexed?' (indexed)':' (file names only)');
   $('mapd').hidden=!(f&&f.indexed);
-  if(mapFor!==d){mapFor=d;$('mapbox').innerHTML='';$('mmeta').textContent=''}}
+  if(mapFor!==d){mapFor=d;mapSeq++;$('mapbox').innerHTML='';$('mmeta').textContent=''}}
 async function loadMap(mode){
-  const d=$('dir').value.trim();$('mmeta').textContent='loading…';$('mapbox').innerHTML='';
+  const d=$('dir').value.trim(),my=++mapSeq;$('mmeta').textContent='loading…';$('mapbox').innerHTML='';
   try{const r=await (await fetch('/api/map',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({dir:d,mode})})).json();
+    if(my!==mapSeq)return;   /* folder changed, rescanned or another map was asked for */
     if(r.error){$('mmeta').textContent=r.error;return}
     $('mmeta').textContent=(r.mode==='full'?'full map':'summary')+' · '+r.file_count+' files · '+
       r.text.length.toLocaleString()+' characters';
     $('mapbox').appendChild(codeBox(r.text))}
-  catch(e){$('mmeta').textContent='map failed: '+e}}
+  catch(e){if(my===mapSeq)$('mmeta').textContent='map failed: '+e}}
 function drawIx(){
   drawUse();
   const d=$('dir').value.trim(),f=curFolder(),s=$('ixstat');
@@ -780,7 +785,7 @@ function drawIx(){
 async function loadFolders(){
   try{const r=await fetch('/api/folders');FOLDERS=(await r.json()).folders||[]}
   catch(e){FOLDERS=[]}
-  mapFor='';   /* folders reload after every scan: drop any map shown from before it */
+  mapFor='';mapSeq++;   /* folders reload after every scan: drop any map shown or pending from before it */
   const dl=$('folders');dl.innerHTML='';
   FOLDERS.forEach(f=>{const o=document.createElement('option');o.value=f.path;
     if(f.indexed)o.label='indexed · '+f.file_count+' files';dl.appendChild(o)});
