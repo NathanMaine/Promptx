@@ -30,6 +30,11 @@ class Normalize(unittest.TestCase):
         o = S.normalize({"shape": "image", "addons": ["verify", "alternatives"]})
         self.assertEqual(o["addons"], ["alternatives"])
 
+    def test_single_reply_drops_follow_up_addons(self):
+        o = S.normalize({"shape": "single",
+                         "addons": ["plan_wait", "test_first", "ask_first", "loop_guard", "verify"]})
+        self.assertEqual(o["addons"], ["verify"])
+
     def test_small_model_only_with_stages(self):
         self.assertFalse(S.normalize({"shape": "single", "small_model": True})["small_model"])
         self.assertTrue(S.normalize({"shape": "stages", "small_model": True})["small_model"])

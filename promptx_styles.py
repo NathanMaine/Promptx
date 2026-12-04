@@ -119,6 +119,9 @@ Rules:
 # ---------------------------------------------------------------------------
 
 _WORK = ("work_order", "stages", "single", "requirements")
+# Single reply forbids tools and follow-up, so add-ons that need approval,
+# test runs, answers to questions or a tool-call budget do not apply to it.
+_FOLLOWUP = ("work_order", "stages", "requirements")
 
 ADDONS = {
     "verify": {
@@ -143,21 +146,21 @@ For a build task, phrase it as: "Before writing code, list 3 to 5 questions that
     "plan_wait": {
         "label": "Plan, then wait",
         "desc": "Produce a plan and stop. No edits until you approve.",
-        "shapes": _WORK,
+        "shapes": _FOLLOWUP,
         "block": """ADD-ON: PLAN, THEN WAIT. The prompt must tell the executor to produce a plan first and then stop. It must not change any file until the user approves the plan.
 """,
     },
     "test_first": {
         "label": "Test first",
         "desc": "A test that fails, then the change, then the same test passing.",
-        "shapes": _WORK,
+        "shapes": _FOLLOWUP,
         "block": """ADD-ON: TEST FIRST. The prompt must require a test that fails before the change, then the change, then the same test passing. The executor must show the raw output of both runs.
 """,
     },
     "loop_guard": {
         "label": "Loop guard",
         "desc": "Stop rules: 3 failures, a step budget, repetition, no stray deletes.",
-        "shapes": _WORK,
+        "shapes": _FOLLOWUP,
         "block": """ADD-ON: LOOP GUARD. Add a STOP RULES section to the prompt. Put warnings first, then cautions, then notes:
 WARNING: Do not delete or overwrite any file that the task does not name.
 CAUTION: If the same step fails 3 times, stop. Report the error, the 3 attempts, and the likely cause.
@@ -168,7 +171,7 @@ NOTE: If your output starts to repeat itself, stop and say so.
     "ask_first": {
         "label": "Ask before guessing",
         "desc": "If anything is ambiguous, ask up to 3 questions first.",
-        "shapes": _WORK + ("image",),
+        "shapes": _FOLLOWUP + ("image",),
         "block": """ADD-ON: ASK BEFORE GUESSING. The prompt must tell the executor: if any part of the task is ambiguous, ask up to 3 specific questions first and wait for the answers. If nothing is ambiguous, start directly.
 """,
         "image_block": """ADD-ON: ASK BEFORE GUESSING. If the subject or purpose of the image is unclear, output up to 3 short questions under the heading "Questions:" before the labeled lines, and fill the labeled lines with your best reading.
@@ -693,11 +696,14 @@ def change_preset(store_dir, action, name, opts=None, version=""):
             path.parent.mkdir(parents=True, exist_ok=True)
             if path.exists():
                 hist.mkdir(exist_ok=True)
-                # Zero-padded nanoseconds since the epoch: sorts in true time
-                # order (no local-time or DST surprises), so pruning always
-                # removes the oldest copies.
-                (hist / f"presets-{time.time_ns():020d}.json").write_bytes(path.read_bytes())
-                for old in sorted(hist.glob("presets-*.json"))[:-KEEP_HISTORY]:
+                # A sequence number, not a clock reading: the clock can jump
+                # backward (time sync, DST), a counter cannot, so pruning by
+                # name always removes the oldest copies.
+                nums = [int(m.group(1)) for f in hist.glob("presets-*.json")
+                        if (m := re.fullmatch(r"presets-(\d{8})\.json", f.name))]
+                seq = max(nums, default=0) + 1
+                (hist / f"presets-{seq:08d}.json").write_bytes(path.read_bytes())
+                for old in sorted(hist.glob("presets-[0-9]*.json"))[:-KEEP_HISTORY]:
                     old.unlink()
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps({"schema": SCHEMA, "presets": presets}, indent=1),
