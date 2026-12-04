@@ -31,6 +31,12 @@ is built into the code any more. Everything is a setting in `.env`.
 - `PROMPTX_HOSTED_URL` (where `--push` uploads) defaults to
   `http://localhost:7331`.
 - `systemd/` files use placeholders (`promptx` user, `/opt/promptx`).
+- `scripts/add-promptx-tile.sh` is configurable (`PROMPTX_URL`, `DASH_PORT`,
+  `DASH_SECTION`, `DASH_HOST_COPY`) instead of naming one dashboard.
+
+### Removed
+- `scripts/nas-setup.sh`: a one-time migration for one particular NAS. The
+  systemd unit in `systemd/` and the Docker setup cover the same ground.
 
 ### Upgrading an existing install
 Earlier versions had one particular setup's folders, addresses and model
@@ -41,7 +47,7 @@ names as defaults. Before upgrading, add the values you relied on to `.env`:
 
 **Project folders and saved indexes.** Indexes are stored under the folder's
 path. The new compose file mounts your projects at `/projects`, so a folder
-scanned as `/volume1/Projects/app` becomes `/projects/app` and reads as "not
+scanned as `/data/projects/app` becomes `/projects/app` and reads as "not
 indexed" until you rescan it (indexes pushed from another machine are not
 affected). To keep your existing paths and indexes instead, keep your old
 volume lines in `docker-compose.yml` and set `PROMPTX_ROOTS` to those paths.

@@ -520,11 +520,9 @@ class PortableConfig(unittest.TestCase):
         self.assertIsNone(text)
         self.assertIn("PROMPTX_SPARK_VLLM_MODEL", err)
 
-    # History records what happened on one real setup, and the dashboard-tile
-    # scripts are written for one specific dashboard; everything else ships to
-    # new users and must not carry one person's network, user or models.
-    PERSONAL_OK = {"CHANGELOG.md", "docs/FIELD-NOTES.md",
-                   "scripts/nas-setup.sh", "scripts/add-promptx-tile.sh"}
+    # Everything tracked ships to new users and must not carry one person's
+    # network, user or models.
+    PERSONAL_OK = set()
 
     def test_no_setup_specific_values_in_shipped_files(self):
         import subprocess

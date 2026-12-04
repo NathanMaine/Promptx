@@ -104,9 +104,14 @@ update and rollback are a tag change, never hand-copied files. Keys enter via
 
 ```bash
 cd /srv/promptx
+mkdir -p .index && sudo chown "$(id -u):$(id -g)" .index   # where indexes and presets are saved
 docker compose up -d --build
 curl -s localhost:7331/api/version    # {"version": "0.6.0", ...}
 ```
+
+Create `.index` before the first start, owned by the user in `PROMPTX_UID` /
+`PROMPTX_GID`: if Docker creates it, it belongs to root and the container
+cannot save indexes or presets.
 
 Compose also sets a healthcheck on `/api/version`, a read-only root
 filesystem and `no-new-privileges`: an unauthenticated LAN server should be
@@ -183,9 +188,13 @@ curl -s localhost:7331/api/version
 
 ```bash
 cd /srv/promptx && git pull
+sudo cp .env /etc/promptx.env && sudo chmod 600 /etc/promptx.env   # if you changed .env
 sudo systemctl restart promptx
 curl -s http://localhost:7331/api/version
 ```
+
+The unit reads `/etc/promptx.env`, not `.env`: after any settings change,
+copy it again before restarting, or the old values stay in effect.
 
 To restart without a password each time, install
 [`systemd/50-promptx-restart.rules`](../systemd/50-promptx-restart.rules) in

@@ -763,7 +763,9 @@ const st=localStorage.getItem('px_theme');if(st)document.documentElement.setAttr
 MODELS.forEach(m=>{const o=document.createElement('option');o.value=m[0];
   o.textContent=`${m[1]} · ${m[2]}`;$('model').appendChild(o)});
 $('dir').value=localStorage.getItem('px_dir')||'';
-$('model').value=localStorage.getItem('px_model')||MODELS[0][0];
+/* a saved model may be gone if PROMPTX_MODELS_FILE changed the list */
+const savedModel=localStorage.getItem('px_model');
+$('model').value=MODELS.some(m=>m[0]===savedModel)?savedModel:MODELS[0][0];
 
 /* ---- project folders and the structural index ---- */
 let FOLDERS=[];

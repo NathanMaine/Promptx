@@ -118,7 +118,7 @@ now the entire interaction.
 **Found:** 2026-07-29 · **Fixed:** same day
 
 **Symptom.** Selecting a laptop folder in the NAS-hosted UI showed a Refresh
-button which returned `path must be under /volume1/...`.
+button which returned `path must be under <the server's project root>...`.
 
 **Diagnosis.** The error was correct — the NAS genuinely cannot read
 `/Users/...`. The interface was wrong to offer the action.
@@ -243,7 +243,7 @@ listen tcp4 0.0.0.0:7331: bind: address already in use
 **Diagnosis.** Two autostart mechanisms existed, both introduced by me, each
 fine alone:
 
-1. A **systemd unit**, installed as a side effect of `nas-setup.sh` — which
+1. A **systemd unit**, installed as a side effect of a one-time setup script (since removed from the repo), which
    the user ran for the docker group, not for this.
 2. A **Docker container** with `restart: unless-stopped`, added later without
    noticing the unit existed.
