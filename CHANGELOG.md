@@ -35,10 +35,23 @@ is built into the code any more. Everything is a setting in `.env`.
 ### Upgrading an existing install
 Earlier versions had one particular setup's folders, addresses and model
 names as defaults. Before upgrading, add the values you relied on to `.env`:
-`PROMPTX_ROOTS` (or, in Docker, a matching volume mount),
 `PROMPTX_SPARK_URL`, `PROMPTX_SPARK_MODEL`, `PROMPTX_SPARK_VLLM_URL`,
 `PROMPTX_SPARK_VLLM_MODEL`, and optionally `PROMPTX_LOCAL_LABEL` and
 `PROMPTX_HOME_URL`.
+
+**Project folders and saved indexes.** Indexes are stored under the folder's
+path. The new compose file mounts your projects at `/projects`, so a folder
+scanned as `/volume1/Projects/app` becomes `/projects/app` and reads as "not
+indexed" until you rescan it (indexes pushed from another machine are not
+affected). To keep your existing paths and indexes instead, keep your old
+volume lines in `docker-compose.yml` and set `PROMPTX_ROOTS` to those paths.
+
+**File access.** The container now runs as `PROMPTX_UID`:`PROMPTX_GID`,
+default `1000:1000`. If it previously ran with another group (for example
+`1000:10`) to read your project files, set `PROMPTX_GID` to that group.
+
+**Local servers in Docker.** The new default `localhost` means the container
+itself. Set the local URLs to your model server's LAN address.
 
 ### Rollback
 `image: promptx:0.5.0` in `docker-compose.yml`, then

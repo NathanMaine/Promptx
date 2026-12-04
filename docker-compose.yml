@@ -37,6 +37,9 @@ services:
       # server's default scan root). Set PROMPTX_PROJECTS_DIR in .env to the
       # folder that holds your projects. The server never writes to it.
       - ${PROMPTX_PROJECTS_DIR:-./projects}:/projects:ro
+      # Optional own model list: uncomment, and set
+      # PROMPTX_MODELS_FILE=/app/models.json in .env.
+      # - ./models.json:/app/models.json:ro
     restart: unless-stopped
     read_only: true
     security_opt:

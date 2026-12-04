@@ -351,7 +351,7 @@ class StageSplit(unittest.TestCase):
 
 
 class ProjectMap(unittest.TestCase):
-    IDX = {"root": "/volume1/Projects/demo", "file_count": 4, "scanned_at": 0,
+    IDX = {"root": "/srv/projects/demo", "file_count": 4, "scanned_at": 0,
            "files": {"README.md": {"doc": "A demo app."},
                      "server.py": {"defs": ["def a()", "def b()", "def c()"]},
                      "lib/util.py": {"defs": ["def u()"]},
@@ -359,7 +359,7 @@ class ProjectMap(unittest.TestCase):
 
     def test_summary(self):
         t = S.map_summary(self.IDX)
-        self.assertIn("Project: /volume1/Projects/demo", t)
+        self.assertIn("Project: /srv/projects/demo", t)
         self.assertIn("Folders: (top level) (2), lib/ (1), static/ (1)", t)
         self.assertIn(".py (2)", t)
         self.assertIn("README says: A demo app.", t)
@@ -520,10 +520,26 @@ class PortableConfig(unittest.TestCase):
         self.assertIsNone(text)
         self.assertIn("PROMPTX_SPARK_VLLM_MODEL", err)
 
-    def test_no_setup_specific_values_in_shipped_code(self):
-        for f in ("server.py", "main.py", "web.py", "promptx_styles.py", "promptx_index.py",
-                  "docker-compose.yml", ".env.example", "Dockerfile"):
-            text = (ROOT / f).read_text(encoding="utf-8")
+    # History records what happened on one real setup, and the dashboard-tile
+    # scripts are written for one specific dashboard; everything else ships to
+    # new users and must not carry one person's network, user or models.
+    PERSONAL_OK = {"CHANGELOG.md", "docs/FIELD-NOTES.md",
+                   "scripts/nas-setup.sh", "scripts/add-promptx-tile.sh"}
+
+    def test_no_setup_specific_values_in_shipped_files(self):
+        import subprocess
+        try:
+            files = subprocess.run(["git", "-C", str(ROOT), "ls-files"], capture_output=True,
+                                   text=True, timeout=10, check=True).stdout.split()
+        except (OSError, subprocess.SubprocessError):
+            self.skipTest("git not available")
+        files = [f for f in files if f not in self.PERSONAL_OK and f != "tests/test_styles.py"]
+        self.assertIn("server.py", files)
+        for f in files:
+            try:
+                text = (ROOT / f).read_text(encoding="utf-8")
+            except (OSError, UnicodeDecodeError):
+                continue
             for needle in ("10.0.4.", "/volume1", "Natron", "uncensored", "KAT-Coder", "DGX"):
                 self.assertNotIn(needle, text, f"{needle!r} in {f}")
 
@@ -542,3 +558,11 @@ class PortableConfig(unittest.TestCase):
         self.assertNotIn('class="back"', page(""))
         p = page('http://x/"><script>')
         self.assertIn('class="back" href="http://x/&quot;&gt;&lt;script&gt;"', p)
+
+    def test_page_data_cannot_close_the_script_or_chain_placeholders(self):
+        evil = [("x", "</script><script>alert(1)</script>", "free", "s", "__VERSION__ __STYLES__")]
+        with mock.patch.object(server, "MODELS", evil):
+            p = server.render_page()
+        self.assertNotIn("</script><script>alert", p)
+        self.assertIn("__VERSION__ __STYLES__", p)
+        self.assertEqual(p.count("<script>"), 1)

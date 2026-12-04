@@ -347,7 +347,7 @@ built into the code.
 | `PROMPTX_SPARK_VLLM_URL` | `server.py` | `http://localhost:8000/v1/chat/completions`: the vLLM slot |
 | `PROMPTX_SPARK_VLLM_MODEL` | `server.py` | unset: must match what vLLM serves |
 | `PROMPTX_LOCAL_LABEL` | `server.py` | unset: the slots read "Local model · vLLM" and "Local model · Ollama"; set it to name your machine |
-| `PROMPTX_ROOTS` | `server.py` | `/projects` if it exists, else your home folder; comma-separated list |
+| `PROMPTX_ROOTS` | `server.py` | `/projects` if it exists, else your home folder; absolute paths separated by commas (or `:` on Linux and macOS) |
 | `PROMPTX_HOME_URL` | `server.py` | unset: no back link and no OpenRouter referrer |
 | `PROMPTX_MODELS_FILE` | `server.py` | unset: the built-in picker list |
 | `PROMPTX_ENV` | `server.py` | `.env` next to `server.py` |

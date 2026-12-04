@@ -66,7 +66,9 @@ PROMPTX_SPARK_VLLM_URL=http://<gpu-host>:8000/v1/chat/completions
 PROMPTX_SPARK_VLLM_MODEL=<model name>
 ```
 
-The model name must match what the server has loaded:
+**In Docker, `localhost` is the container itself**, not your machine: use the
+LAN address of the machine running the model server. The model name must
+match what the server has loaded:
 `curl -s http://<gpu-host>:8000/v1/models` shows it. vLLM serves one model at
 a time, so when you swap models on the box, update the setting and restart
 promptx. A slot whose model is not set tells you so on the page instead of
@@ -86,7 +88,10 @@ guessing.
 Each entry is `[id, label, cost, strength, description]`. OpenRouter model
 ids go to OpenRouter; `deepseek-...` ids go to DeepSeek; `__local_vllm__` and
 `__local__` are the two local slots. A malformed file stops the server at
-startup with a message saying what is wrong.
+startup with a message saying what is wrong. In Docker, mount the file (an
+example line is commented out in `docker-compose.yml`) and set
+`PROMPTX_MODELS_FILE=/app/models.json`; a path that only exists on the host
+makes the container exit and restart over and over.
 
 ---
 

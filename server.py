@@ -10,6 +10,7 @@ All configuration comes from environment variables or a .env file (see
 
 import argparse
 import html
+import re
 import http.server
 import json
 import os
@@ -56,6 +57,9 @@ def _local_label(engine):
 ENV_FILE = pathlib.Path(os.getenv("PROMPTX_ENV", str(pathlib.Path(__file__).resolve().parent / ".env")))
 # Optional link back to a dashboard or home page; no link when unset.
 HOME_URL = os.getenv("PROMPTX_HOME_URL", "").strip()
+if HOME_URL and not re.match(r"https?://", HOME_URL, re.I):
+    print(f"promptx: ignoring PROMPTX_HOME_URL {HOME_URL!r}: it must start with http:// or https://")
+    HOME_URL = ""
 
 
 def _project_roots(value):
@@ -129,7 +133,7 @@ MODELS = [
      "Always-available local option",
      "Runs on your own Ollama server (PROMPTX_SPARK_URL) with the model named "
      "in PROMPTX_SPARK_MODEL. Nothing leaves your network and it costs nothing. "
-     "Reasoning traces (&lt;think&gt;) are stripped from the output."),
+     "Reasoning traces (<think>) are stripped from the output."),
 ]
 
 
@@ -1026,7 +1030,7 @@ function drawModel(){
   $('mbox').querySelector('.mname').textContent=m[1];
   $('mbox').querySelector('.mcost').textContent=m[2];
   $('mbox').querySelector('.mtag').textContent='· '+m[3];
-  $('mbox').querySelector('.mdesc').innerHTML=m[4];
+  $('mbox').querySelector('.mdesc').textContent=m[4];   /* plain text: a models file is data, not markup */
 }
 $('model').onchange=()=>{localStorage.setItem('px_model',$('model').value);drawModel()};
 drawModel();
@@ -1217,6 +1221,27 @@ drawHist();
 </script></div></body></html>"""
 
 
+def _js(value):
+    """JSON for an inline <script>: escape "<" so no string can close the tag."""
+    return json.dumps(value).replace("<", "\\u003c")
+
+
+def render_page():
+    """Fill the page's placeholders in ONE pass, so text inside one value (a
+    model description, a folder name) can never be mistaken for another
+    placeholder and substituted in turn."""
+    values = {
+        "__MODELS__": _js(MODELS),
+        "__ROOTS__": _js(PROJECT_ROOTS),
+        "__ROOT0__": html.escape(PROJECT_ROOTS[0].rstrip("/")),
+        "__BACKLINK__": (f'<a class="back" href="{html.escape(HOME_URL)}">← Home</a>'
+                         if HOME_URL else ""),
+        "__STYLES__": _js(promptx_styles.ui_meta()),
+        "__VERSION__": html.escape(VERSION),
+    }
+    return re.sub("|".join(values), lambda m: values[m.group(0)], PAGE)
+
+
 class H(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
@@ -1239,13 +1264,7 @@ class H(http.server.BaseHTTPRequestHandler):
         if route not in ("/", "/index.html"):
             self.send_error(404)
             return
-        body = (PAGE.replace("__MODELS__", json.dumps(MODELS))
-            .replace("__ROOTS__", json.dumps(PROJECT_ROOTS))
-            .replace("__ROOT0__", html.escape(PROJECT_ROOTS[0].rstrip("/")))
-            .replace("__BACKLINK__", f'<a class="back" href="{html.escape(HOME_URL)}">← Home</a>'
-                     if HOME_URL else "")
-            .replace("__STYLES__", json.dumps(promptx_styles.ui_meta()))
-            .replace("__VERSION__", VERSION)).encode()
+        body = render_page().encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.send_header("Content-Length", str(len(body)))
