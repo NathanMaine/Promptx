@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="docs/img/promptx-logo.jpg" alt="promptx: turns a vague request into an explicit prompt, so coding agents execute instead of guessing" width="100%">
+</p>
+
 # promptx
 
 **Turns a vague request into an explicit prompt, so coding agents execute
@@ -414,7 +418,7 @@ seconds beats a wrong implementation you catch in an hour.
 | [promptx_styles.py](promptx_styles.py) | Output styles, the combination guide, the vague-word lint, stage splitting, the map summary, and presets. |
 | [promptx_index.py](promptx_index.py) | The structural indexer behind `--scan` and the map. |
 | [promptx_version.py](promptx_version.py) + [VERSION](VERSION) | Which release this is: shown by `--version`, in the page footers, and at `GET /api/version`. |
-| [docs/img/](docs/img/) | The screenshots and demo GIF in this README, made with a demo project. |
+| [docs/img/](docs/img/) | The banner, screenshots and demo GIF in this README (screenshots made with a demo project). |
 | [tests/](tests/) | Standard-library unit tests: `python3 -m unittest discover -s tests`. |
 | [Dockerfile](Dockerfile) + [docker-compose.yml](docker-compose.yml) | The hosted deployment; the image tag carries the version. |
 | [install.sh](install.sh) | Installer. |
