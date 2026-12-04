@@ -21,6 +21,12 @@ promptx:  1. Create src/gtm_adapters/gtm_adapter.py: abstract base class
 
 You paste the second thing into your coding agent instead of the first.
 
+![promptx in action: pick an indexed project, type a rough request, choose a preset, expand, and copy one stage at a time](docs/img/promptx-demo.gif)
+
+*The hosted page with a demo project: the guide explains the chosen options,
+the result comes back as one box per stage, and each box copies with one
+click.*
+
 promptx does two jobs:
 
 1. **Index a project.** It reads a folder's structure (file names, imports,
@@ -175,6 +181,8 @@ each model is good at, and your recent expansions.
 
 ### Hosted page
 
+![Step 2 of the hosted page: a request with vague words flagged, the MiniCPM coder preset, and the guide explaining the combination](docs/img/promptx-request.png)
+
 Run `server.py` on a NAS or any always-on box and it's a bookmark from your
 phone, your laptop, anywhere on the LAN. Besides the cloud models, the picker
 offers two free local engines on your own hardware: a vLLM slot (quicker, one
@@ -221,6 +229,8 @@ the official STE dictionary.
 
 **More**: Role, Audience / background, Exclude, Examples, and What went wrong
 last time. These go into your message, never into the system prompt.
+
+![Step 3: chained-stage output split into one box per stage, with the stop rules attached and a Copy button](docs/img/promptx-stages.png)
 
 **Guarantees in code, not by sampling.** If Loop guard is on and the model
 leaves the stop rules out, promptx adds the standard ones and says so. For an
@@ -279,6 +289,8 @@ modification time and reused.
 promptx --folders            # what's indexed, how many files, how long ago
 promptx -c . --scan --push   # also upload the map to the hosted instance
 ```
+
+![Step 1: an indexed project and its map summary](docs/img/promptx-project-map.png)
 
 **On the hosted page**, step 1 does the same: **Scan folder** for folders the
 server can see, or **Pick folder on this computer** to scan a folder in your
@@ -402,6 +414,7 @@ seconds beats a wrong implementation you catch in an hour.
 | [promptx_styles.py](promptx_styles.py) | Output styles, the combination guide, the vague-word lint, stage splitting, the map summary, and presets. |
 | [promptx_index.py](promptx_index.py) | The structural indexer behind `--scan` and the map. |
 | [promptx_version.py](promptx_version.py) + [VERSION](VERSION) | Which release this is: shown by `--version`, in the page footers, and at `GET /api/version`. |
+| [docs/img/](docs/img/) | The screenshots and demo GIF in this README, made with a demo project. |
 | [tests/](tests/) | Standard-library unit tests: `python3 -m unittest discover -s tests`. |
 | [Dockerfile](Dockerfile) + [docker-compose.yml](docker-compose.yml) | The hosted deployment; the image tag carries the version. |
 | [install.sh](install.sh) | Installer. |
