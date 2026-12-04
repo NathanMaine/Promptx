@@ -1,332 +1,273 @@
 # Hosting promptx on a NAS or server
 
-Running `server.py` on an always-on box makes promptx a bookmark from any device
-on the LAN — phone, laptop, tablet — with no install anywhere else.
+Running `server.py` on an always-on box makes promptx a bookmark from any
+device on the LAN (phone, laptop, tablet) with no install anywhere else.
 
-This is written against a UGREEN NAS running UGOS (Debian-based, systemd,
-Python 3.11). Adapt paths for your box.
+Everything you configure lives in one `.env` file, written like
+[`.env.example`](../.env.example): API keys, local model servers, which
+folders may be scanned. You never edit code to set up a box.
 
----
-
-## 1. Copy the files over
-
-`scp` fails against some NAS SSH configurations. Piping through `cat` always
-works:
-
-```bash
-cat server.py | ssh nas 'mkdir -p /volume1/Projects/promptx && cat > /volume1/Projects/promptx/server.py'
-ssh nas 'chmod +x /volume1/Projects/promptx/server.py'
-```
-
-Check the Python version — 3.9 or newer:
-
-```bash
-ssh nas 'python3 -V'
-```
-
-No pip install step. That is the point of the standard-library-only constraint:
-a NAS Python you do not control is still good enough.
+Below, `<server>` is your box's hostname or IP address, and `/srv/promptx` is
+wherever you put the repo. Python 3.9 or newer, standard library only: no pip
+install step, so a NAS Python you do not control is good enough.
 
 ---
 
-## 2. Give it a key
+## 1. Get the files onto the box
 
 ```bash
-ssh nas 'cat > /volume1/Projects/promptx/.env' <<'EOF'
-OPENROUTER_API_KEY=sk-or-v1-your-key-here
-# optional — enables the deepseek-v4-flash option in the picker
-# DEEPSEEK_API_KEY=sk-your-deepseek-key
-EOF
-ssh nas 'chmod 600 /volume1/Projects/promptx/.env'
+ssh <server>
+git clone https://github.com/NathanMaine/promptx.git /srv/promptx
+cd /srv/promptx
 ```
 
-`server.py` looks for `.env` at `PROMPTX_ENV`, defaulting to
-`/volume1/Projects/promptx/.env`. `chmod 600` matters — a NAS share is visible
-to more people than a laptop home directory.
+No git on the box? Copy the repo over. `scp` fails against some NAS SSH
+configurations; piping through `cat` always works:
+
+```bash
+tar cf - . | ssh <server> 'mkdir -p /srv/promptx && tar xf - -C /srv/promptx'
+```
 
 ---
 
-## 3. Point it at your own hardware (optional)
-
-The hosted picker carries **two** free local options, one per engine on the
-box — pick per request:
+## 2. Configure it
 
 ```bash
-# "Spark (local · Ollama)" — always loaded, the reliable fallback
-PROMPTX_SPARK_URL=http://10.0.4.93:11434/v1/chat/completions
-PROMPTX_SPARK_MODEL=qwen3.6-uncensored:latest
-
-# "Spark (local · vLLM)" — quicker, but serves ONE model at a time
-PROMPTX_SPARK_VLLM_URL=http://10.0.4.93:8000/v1/chat/completions
-PROMPTX_SPARK_VLLM_MODEL=sakamakismile/KAT-Coder-V2.5-Dev-NVFP4
+cp .env.example .env
+chmod 600 .env          # a NAS share is visible to more people than a laptop
+nano .env
 ```
 
-vLLM is the faster engine on the same hardware; the catch is that
-`PROMPTX_SPARK_VLLM_MODEL` must match whatever model vLLM currently has
-loaded (`curl -s http://<spark>:8000/v1/models` shows it). Swap models on
-the box, swap the env var — or just pick the Ollama option, which is always
-there. Any OpenAI-compatible endpoint works in either slot: Ollama, vLLM,
-LM Studio.
+The settings that matter:
+
+| Setting | What to put there |
+|---|---|
+| `OPENROUTER_API_KEY` | Your key from [openrouter.ai/keys](https://openrouter.ai/keys). One key covers every OpenRouter model in the picker. |
+| `DEEPSEEK_API_KEY` | Optional: enables the DeepSeek V4 Flash option. |
+| `PROMPTX_PROJECTS_DIR` | Docker: the folder on this box that holds your projects. Mounted read-only at `/projects` in the container. |
+| `PROMPTX_UID`, `PROMPTX_GID` | Docker: the owner of those project files (`id -u`, `id -g`). |
+| `PROMPTX_ROOTS` | Without Docker: the folders the server may list and scan, comma-separated. |
+| `PROMPTX_LOCAL_LABEL` | What the picker calls your own machine, e.g. `GPU box`. Blank: "Local model". |
+| `PROMPTX_SPARK_URL`, `PROMPTX_SPARK_MODEL` | Optional local Ollama server and the model it has loaded. |
+| `PROMPTX_SPARK_VLLM_URL`, `PROMPTX_SPARK_VLLM_MODEL` | Optional local vLLM server and the model it has loaded. |
+| `PROMPTX_HOME_URL` | Optional link back to your dashboard, shown at the top of the page. |
+| `PROMPTX_MODELS_FILE` | Optional JSON file that replaces the picker's model list. |
+
+### Local models
+
+The picker has two free local slots, one per engine. Any OpenAI-compatible
+server works in either: Ollama, vLLM, LM Studio, llama.cpp.
+
+```bash
+PROMPTX_LOCAL_LABEL=GPU box
+PROMPTX_SPARK_URL=http://<gpu-host>:11434/v1/chat/completions
+PROMPTX_SPARK_MODEL=<model name>
+PROMPTX_SPARK_VLLM_URL=http://<gpu-host>:8000/v1/chat/completions
+PROMPTX_SPARK_VLLM_MODEL=<model name>
+```
+
+The model name must match what the server has loaded:
+`curl -s http://<gpu-host>:8000/v1/models` shows it. vLLM serves one model at
+a time, so when you swap models on the box, update the setting and restart
+promptx. A slot whose model is not set tells you so on the page instead of
+guessing.
+
+### Your own model list
+
+`PROMPTX_MODELS_FILE` points at a JSON list that replaces the built-in picker:
+
+```json
+[
+  ["google/gemini-2.5-flash-lite", "Gemini 2.5 Flash Lite", "$0.10/M", "Balanced", "The default."],
+  ["__local_vllm__", "GPU box (vLLM)", "free", "Local", "My own server."]
+]
+```
+
+Each entry is `[id, label, cost, strength, description]`. OpenRouter model
+ids go to OpenRouter; `deepseek-...` ids go to DeepSeek; `__local_vllm__` and
+`__local__` are the two local slots. A malformed file stops the server at
+startup with a message saying what is wrong.
 
 ---
 
-## 4. Set `PROJECT_ROOTS`
+## 3. Run it with Docker (recommended)
 
-Near the top of `server.py`:
+The code is baked into an image tagged with the version (`promptx:0.6.0`), so
+update and rollback are a tag change, never hand-copied files. Keys enter via
+`env_file`, the index persists in `./.index`, and project folders are mounted
+**read-only**.
 
-```python
-PROJECT_ROOTS = ["/volume1/Projects", "/volume1/@home/Natron"]
+```bash
+cd /srv/promptx
+docker compose up -d --build
+curl -s localhost:7331/api/version    # {"version": "0.6.0", ...}
 ```
 
-The browser's project-folder field is restricted to paths under these. **This is
-the only thing preventing an arbitrary directory listing of your NAS through the
-API.** Set it to the narrowest set that covers your work.
+Compose also sets a healthcheck on `/api/version`, a read-only root
+filesystem and `no-new-privileges`: an unauthenticated LAN server should be
+the most boxed-in thing on the box.
 
 ---
 
-## 5. Make it survive a reboot
+## 4. Or run it with systemd
 
-Do not skip this. It is easy to start it with `nohup`, confirm it works, and
-forget — until the NAS reboots months later and the bookmark 404s with no
-obvious cause.
-
-```bash
-scp systemd/promptx.service nas:/tmp/
-ssh nas '
-  sudo cp /tmp/promptx.service /etc/systemd/system/
-  sudo systemctl daemon-reload
-  sudo systemctl enable --now promptx
-  systemctl status promptx --no-pager'
-```
-
-Check the unit's `User=`, `WorkingDirectory=`, and `ExecStart=` first — the
-shipped values assume `Natron` and `/volume1/Projects/promptx`.
-
-Prefer the API key in a root-owned file rather than in the unit:
+Without Docker, set `PROMPTX_ROOTS` in `.env`, then install the unit after
+replacing its placeholders (the user that owns your project files and the
+repo path):
 
 ```bash
-ssh nas '
-  echo "OPENROUTER_API_KEY=sk-or-v1-..." | sudo tee /etc/promptx.env >/dev/null
-  sudo chmod 600 /etc/promptx.env'
+sudo cp systemd/promptx.service /etc/systemd/system/
+sudo nano /etc/systemd/system/promptx.service   # User=, WorkingDirectory=, ExecStart=
+sudo cp .env /etc/promptx.env && sudo chmod 600 /etc/promptx.env
+sudo systemctl daemon-reload
+sudo systemctl enable --now promptx
+systemctl status promptx --no-pager
 ```
 
-The unit already reads it via `EnvironmentFile=-/etc/promptx.env` (the `-` means
-"do not fail if absent").
+The unit reads `/etc/promptx.env` through `EnvironmentFile=` (root-owned,
+mode 600), so the key is not in the unit itself.
 
-Verify it actually comes back:
-
-```bash
-ssh nas 'sudo systemctl restart promptx && sleep 2 && systemctl is-active promptx'
-ssh nas 'journalctl -u promptx -n 20 --no-pager'
-```
+Do not skip a boot-time mechanism. It is easy to start promptx with `nohup`,
+confirm it works, and forget, until the box reboots months later and the
+bookmark stops answering. If the box has no systemd
+(`[ -d /run/systemd/system ] || echo none`), use its own task scheduler with
+a boot trigger, or Docker with `restart: unless-stopped`.
 
 ### Pick ONE autostart mechanism
 
-If you install the systemd unit **and** run promptx as a container, they will
-race for the port on every boot. Whichever wins, the other's restart policy
-fails with `bind: address already in use` — and because one of them does start,
-the page answers 200 and the conflict looks like success.
-
-Check before you add a second:
+If you install the systemd unit **and** run the container, they race for the
+port on every boot. Whichever wins, the other fails with
+`bind: address already in use`, and because one of them did start, the page
+answers and the conflict looks like success. Check before adding a second:
 
 ```bash
 systemctl is-enabled promptx 2>/dev/null   # unit installed?
 docker ps -a --filter name=promptx         # container installed?
 ```
 
-Exactly one should exist. `nas-setup.sh` installs the systemd unit as part of
-its work, so if you have run it, you already have one.
+---
 
-### If your NAS is not systemd
+## 5. Confirm
 
-Check with `[ -d /run/systemd/system ] && echo systemd`. If it isn't, use the
-NAS's own task scheduler with a boot-time trigger, or the Docker app with a
-`restart: unless-stopped` policy. `nohup` is not a deployment.
+```bash
+curl -s -o /dev/null -w '%{http_code}\n' http://<server>:7331/
+```
+
+`200` means you are done. Open `http://<server>:7331/` and bookmark it.
 
 ---
 
-## 6. Confirm
+## Updating
+
+Every release carries a version: `VERSION` at the repo root, shown by
+`promptx --version`, in the page footer, in the startup log line, and at
+`GET /api/version`. Check it after every update; it is the only proof the box
+is running the code you sent.
+
+**Docker:**
 
 ```bash
-curl -s -o /dev/null -w '%{http_code}\n' http://10.0.4.88:7331/
-```
-
-`200` means you are done. Open `http://<nas-ip>:7331/` and bookmark it.
-
----
-
-## Updating a running install
-
-Every release carries a version — `VERSION` at the repo root, shown by
-`promptx --version`, in the footer of both web UIs, in the server's startup
-log line, and at `GET /api/version`.
-
-```bash
-curl -s http://10.0.4.88:7331/api/version    # {"version": "0.2.0"}
-```
-
-Check it **after** every update — it is the only proof the box you reached is
-running the code you sent. (Same trap as the dashboard tile: a file that
-changed on disk is not necessarily the file being served.)
-
-### Docker (recommended — the image IS the version)
-
-Since 0.2.0 the hosted server ships with a `Dockerfile` and
-`docker-compose.yml`. The code is baked into a tagged image
-(`promptx:0.2.0`, `promptx:0.3.0`, …), so there are no files to hand-copy and
-no NAS-local drift to merge — update and rollback are both just "point at a
-different tag." Keys enter via `env_file`, the index persists via a volume,
-and the project mounts are **read-only**.
-
-First run (on the box that runs Docker):
-
-```bash
-cd /volume1/Projects/promptx          # or wherever this repo lives
+cd /srv/promptx && git pull
 docker build --build-arg VERSION="$(cat VERSION)" -t "promptx:$(cat VERSION)" .
-docker compose up -d
-curl -s localhost:7331/api/version    # {"version": "0.2.0"}
-```
-
-If the unit `promptx.service` also exists on this box, stop and disable it
-first — exactly one autostart mechanism may hold the port.
-
-Update, later:
-
-```bash
-# get the new release onto the box (git pull, or copy the repo files in),
-# then:
-docker build --build-arg VERSION="$(cat VERSION)" -t "promptx:$(cat VERSION)" .
-# bump the image: line in docker-compose.yml to the new tag, then:
-docker compose up -d
+# set the image: line in docker-compose.yml to the new tag, then:
+docker compose up -d --no-build
 curl -s localhost:7331/api/version
 ```
 
-Rollback: put the old tag back in `image:` and `docker compose up -d`. The
-old image stays around until you `docker rmi` it — keep the last two.
-
-Compose also adds a healthcheck against `/api/version`, `read_only` rootfs,
-and `no-new-privileges` — an unauthenticated LAN server should be the most
-boxed-in thing on the box.
-
-### systemd
+**systemd:**
 
 ```bash
-ssh nas '
-  cd /volume1/Projects/promptx && git pull
-  sudo systemctl restart promptx
-  sleep 2
-  curl -s http://localhost:7331/api/version'
+cd /srv/promptx && git pull
+sudo systemctl restart promptx
+curl -s http://localhost:7331/api/version
 ```
 
-If that `sudo` asks for a password every time, install the polkit rule once
-(needs root one last time): copy
-[`systemd/50-promptx-restart.rules`](../systemd/50-promptx-restart.rules) to
-`/etc/polkit-1/rules.d/`, root-owned, mode 644. It lets the service user
-restart exactly this unit and nothing else — updates become self-serve after
-that. Note it is scoped by username (`Natron` in the shipped rule).
+To restart without a password each time, install
+[`systemd/50-promptx-restart.rules`](../systemd/50-promptx-restart.rules) in
+`/etc/polkit-1/rules.d/` (root-owned, mode 644) with its `subject.user` set to
+the unit's `User=`. It lets that user restart exactly this unit and nothing
+else.
 
-A deployed-by-copy box without git: copy the changed files in by hand (the
-`cat | ssh` pipe from step 1 — scp fails on some NAS SSH configs), keeping the
-deployed filename (`promptx-server.py`, not `server.py`).
+New settings in a release are listed in [CHANGELOG.md](../CHANGELOG.md);
+compare your `.env` with `.env.example` after updating.
 
-### Rolling back
+## Rolling back
 
-The version is one file. To roll back, check out the previous tag
-(`git checkout v0.1.0 -- .` style, or copy the old files back) and restart —
-the index cache is forward-compatible either way.
+**Docker:** put the previous tag back in `image:`, then
+
+```bash
+docker compose up -d --no-build
+```
+
+`--no-build` matters: the compose file also has a `build:` section, so
+without it a missing old image would be rebuilt from the current code and
+tagged with the old version. With it, a missing image fails loudly. Keep the
+last two images until you are sure.
+
+**systemd:** `git checkout v0.5.0 -- .` (or the tag you want), then restart.
+The index cache and presets work across versions.
 
 ---
 
 ## Security
 
 **There is no authentication.** Anyone who can reach the port can spend your
-OpenRouter credits and list your project directory names.
+OpenRouter credits and list your project folder names.
 
-- LAN only. Do not port-forward, do not put it behind a naive reverse proxy
-  without auth.
-- Keep `PROJECT_ROOTS` narrow.
-- `chmod 600` the `.env`.
-- If you need it off-LAN, use a VPN (Tailscale, WireGuard) rather than exposing
-  the port. Adding real auth to `server.py` is a genuine feature request, not a
-  five-minute patch.
+- LAN only. Do not port-forward it, and do not put it behind a reverse proxy
+  without auth. Off the LAN, use a VPN (Tailscale, WireGuard).
+- Keep the scannable folders narrow: `PROMPTX_PROJECTS_DIR` or
+  `PROMPTX_ROOTS` is the only thing standing between the API and a directory
+  listing of the box.
+- `chmod 600` the `.env`. On some NAS systems a copy of a file does not keep
+  its permissions, so check backups of it too.
+- The indexer skips dot-files such as `.env`, and records only key names from
+  config files, never values.
 
 ---
 
 ## Adding a dashboard tile
 
-If you keep a homelab dashboard, [`scripts/add-promptx-tile.sh`](../scripts/add-promptx-tile.sh)
-adds a promptx card to a containerized nginx dashboard. It is idempotent.
+If you keep a homelab dashboard,
+[`scripts/add-promptx-tile.sh`](../scripts/add-promptx-tile.sh) adds a promptx
+card to a containerized nginx dashboard. It was written for one specific
+setup: read it and adjust the addresses and paths before running it.
+
+**The trap it exists to solve:** a dashboard served by a Docker container
+keeps its HTML in a **named volume**, not on the host where you wrote it.
+Editing the host-side file appears to work (the file changes, the backup is
+made) and the served page never updates. Two things make it hard to see:
+
+1. Docker volumes usually live in a **root-only** directory. Filesystem
+   searches run as a normal user skip it silently, because
+   `find ... 2>/dev/null` hides the permission errors.
+2. The served file is often named `index.html`, not the name you edited.
+
+Diagnosing it takes one command: write a *new* file into the directory you
+believe is the web root, and ask the server for it.
 
 ```bash
-sudo bash scripts/add-promptx-tile.sh
+echo hi > /path/you/think/is/webroot/probe.html
+curl -o /dev/null -w '%{http_code}\n' http://<server>:<dashboard-port>/probe.html
 ```
 
-**The trap it exists to solve**, because it cost hours here: a dashboard served
-by a Docker container keeps its HTML in a **named volume**, not on the host
-where you wrote it. Editing the host-side file appears to work — the file
-changes, the backup is made, everything looks right — and the served page never
-updates.
-
-Two things compounded it in this case:
-
-1. The volume lives at `/volume2/@docker/volumes/nas_home_data/_data`, which is
-   **root-only**. Filesystem searches run as a normal user skip it silently,
-   because `find ... 2>/dev/null` hides the permission errors. It genuinely
-   looks like no copy exists anywhere.
-2. The served file is named `index.html`. The host file was `nas-home.html`.
-   Searching for the filename you know finds nothing useful.
-
-Diagnosing it takes one command — write a *new* file into the directory you
-believe is the web root, and ask the server for it:
-
-```bash
-ssh nas 'echo hi > /path/you/think/is/webroot/probe.html'
-curl -o /dev/null -w '%{http_code}\n' http://nas:8888/probe.html
-```
-
-`404` means it is not the web root, no matter how many correctly-named files
-live there. `200` means it is. This test is worth reaching for early; it is
-faster and more conclusive than any amount of searching.
-
-Once you have Docker access, the answer is immediate:
+`404` means it is not the web root, however many correctly named files live
+there. With Docker access the answer is immediate:
 
 ```bash
 docker inspect <container> --format '{{range .Mounts}}{{.Source}} -> {{.Destination}}{{println}}{{end}}'
 ```
 
-And the edit itself is `docker cp` out, modify, `docker cp` back:
+The edit itself is `docker cp` out, modify, `docker cp` back, then restore the
+file's ownership (`docker cp` writes as root).
 
-```bash
-docker cp nas-home:/usr/share/nginx/html/index.html /tmp/dash.html
-# edit /tmp/dash.html
-docker cp /tmp/dash.html nas-home:/usr/share/nginx/html/index.html
-docker exec nas-home chown 1000:wheel /usr/share/nginx/html/index.html
-```
-
-Restore the ownership after copying in — `docker cp` writes as root, and nginx
-will still serve it, but the file no longer matches its neighbours.
-
-The script finds the container publishing the port, locates the HTML inside it,
-injects the card, and copies it back — which requires docker, which requires
-root or membership in the `docker` group.
-
-To manage containers without `sudo` every time:
+To manage containers without `sudo`, add yourself to the `docker` group. On
+UGREEN's UGOS, `usermod` does not exist; use `gpasswd`:
 
 ```bash
 sudo gpasswd -a "$USER" docker   # then log out and back in
+grep '^docker:' /etc/group       # your username should be after the last colon
 ```
 
-**Use `gpasswd`, not `usermod`.** UGOS does not ship `usermod`, `adduser`, or
-`addgroup` — only `gpasswd`. The usual `sudo usermod -aG docker $USER` fails
-with "command not found," and because the failure is quiet if you are not
-watching, it looks like it worked. Verify it actually took:
-
-```bash
-grep '^docker:' /etc/group     # your username should be after the last colon
-```
-
-An empty field there means nothing happened, regardless of what the command
-appeared to do.
-
-Consider what that grants before running it: the `docker` group is effectively
-root on that host, since it can mount the host filesystem into a container.
+The `docker` group is effectively root on that host, since it can mount the
+host filesystem into a container. Grant it knowingly.

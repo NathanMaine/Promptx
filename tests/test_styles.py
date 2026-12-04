@@ -415,7 +415,8 @@ class ExpandWiring(unittest.TestCase):
             return Resp()
 
         with mock.patch("urllib.request.urlopen", fake), \
-                mock.patch.object(server, "deepseek_key", lambda: "k"):
+                mock.patch.object(server, "deepseek_key", lambda: "k"), \
+                mock.patch.object(server, "SPARK_VLLM_MODEL", "test-model"):
             text, err = server.expand("make tetris", model, "", opts, out)
         self.assertIsNone(err)
         sent["_text"] = text
@@ -480,3 +481,64 @@ class ExpandWiring(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class PortableConfig(unittest.TestCase):
+    """0.6.0: nothing about one person's network is baked into the code."""
+
+    def test_project_roots(self):
+        self.assertEqual(server._project_roots("/a,/b"), ["/a", "/b"])
+        self.assertEqual(server._project_roots(f"/a{server.os.pathsep}/b, "), ["/a", "/b"])
+        default = server._project_roots("")
+        self.assertEqual(len(default), 1)
+        self.assertIn(default[0], ("/projects", str(pathlib.Path.home())))
+
+    def test_models_file(self):
+        self.assertIs(server._load_models(""), server.MODELS)
+        with tempfile.TemporaryDirectory() as d:
+            good = pathlib.Path(d) / "m.json"
+            good.write_text(json.dumps([["x/y", "X", "free", "fast", "desc"],
+                                        ["__local__", "Mine", "free", "local", "desc"]]))
+            self.assertEqual(server._load_models(str(good))[1][0], "__local__")
+            for bad in ("{not json", "[]", '[["only", "four", "fields", "here"]]', '[[1,2,3,4,5]]'):
+                (pathlib.Path(d) / "b.json").write_text(bad)
+                with self.assertRaises(SystemExit) as cm:
+                    server._load_models(str(pathlib.Path(d) / "b.json"))
+                self.assertIn("PROMPTX_MODELS_FILE", str(cm.exception))
+            with self.assertRaises(SystemExit):
+                server._load_models(str(pathlib.Path(d) / "missing.json"))
+
+    def test_local_labels(self):
+        with mock.patch.object(server, "LOCAL_LABEL", ""):
+            self.assertEqual(server._local_label("vLLM"), "Local model · vLLM")
+        with mock.patch.object(server, "LOCAL_LABEL", "GPU box"):
+            self.assertEqual(server._local_label("Ollama"), "GPU box (local · Ollama)")
+
+    def test_local_model_must_be_configured(self):
+        with mock.patch.object(server, "SPARK_VLLM_MODEL", ""):
+            text, err = server.expand("x", "__local_vllm__", "", None)
+        self.assertIsNone(text)
+        self.assertIn("PROMPTX_SPARK_VLLM_MODEL", err)
+
+    def test_no_setup_specific_values_in_shipped_code(self):
+        for f in ("server.py", "main.py", "web.py", "promptx_styles.py", "promptx_index.py",
+                  "docker-compose.yml", ".env.example", "Dockerfile"):
+            text = (ROOT / f).read_text(encoding="utf-8")
+            for needle in ("10.0.4.", "/volume1", "Natron", "uncensored", "KAT-Coder", "DGX"):
+                self.assertNotIn(needle, text, f"{needle!r} in {f}")
+
+    def test_back_link_only_when_home_url_set(self):
+        def page(home):
+            with mock.patch.object(server, "HOME_URL", home):
+                h = server.H.__new__(server.H)
+                h.path = "/"
+                sent = []
+                h.send_response = lambda *a: None
+                h.send_header = lambda *a: None
+                h.end_headers = lambda: None
+                h.wfile = mock.Mock(write=lambda b: sent.append(b))
+                h.do_GET()
+                return b"".join(sent).decode()
+        self.assertNotIn('class="back"', page(""))
+        p = page('http://x/"><script>')
+        self.assertIn('class="back" href="http://x/&quot;&gt;&lt;script&gt;"', p)

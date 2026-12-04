@@ -3,6 +3,47 @@
 Notable changes. Bug detail — symptom, diagnosis, fix — lives in
 [docs/FIELD-NOTES.md](docs/FIELD-NOTES.md); this is the summary.
 
+## 0.6.0 - 2026-12-03
+
+Portable configuration: nothing about one particular network, user or machine
+is built into the code any more. Everything is a setting in `.env`.
+
+### Added
+- `PROMPTX_ROOTS`: the folders the hosted page may list and scan
+  (comma-separated). Unset: `/projects` if it exists (the Docker mount),
+  otherwise the home folder.
+- `PROMPTX_LOCAL_LABEL`: what the picker calls your machine, as in
+  "GPU box (local · vLLM)". Blank: "Local model · vLLM".
+- `PROMPTX_HOME_URL`: optional "← Home" link at the top of the page, also sent
+  to OpenRouter as the app referrer. Unset: no link and no referrer.
+- `PROMPTX_MODELS_FILE`: replace the picker's model list with your own JSON
+  list. A malformed file stops the server at startup with a plain message.
+- Docker settings `PROMPTX_PROJECTS_DIR` (mounted read-only at `/projects`),
+  `PROMPTX_UID` and `PROMPTX_GID`.
+- README section "Configure it"; `docs/deployment.md` rewritten around
+  `.env`; `.env.example` rewritten as a commented template.
+
+### Changed
+- Local model servers default to `localhost`, with **no default model name**:
+  a local option whose model is not set says so on the page (or, for
+  `promptx --local`, on the command line) instead of guessing.
+- `server.py` reads `.env` from next to itself by default (`PROMPTX_ENV`).
+- `PROMPTX_HOSTED_URL` (where `--push` uploads) defaults to
+  `http://localhost:7331`.
+- `systemd/` files use placeholders (`promptx` user, `/opt/promptx`).
+
+### Upgrading an existing install
+Earlier versions had one particular setup's folders, addresses and model
+names as defaults. Before upgrading, add the values you relied on to `.env`:
+`PROMPTX_ROOTS` (or, in Docker, a matching volume mount),
+`PROMPTX_SPARK_URL`, `PROMPTX_SPARK_MODEL`, `PROMPTX_SPARK_VLLM_URL`,
+`PROMPTX_SPARK_VLLM_MODEL`, and optionally `PROMPTX_LOCAL_LABEL` and
+`PROMPTX_HOME_URL`.
+
+### Rollback
+`image: promptx:0.5.0` in `docker-compose.yml`, then
+`docker compose up -d --no-build`.
+
 ## 0.5.0 - 2026-12-03
 
 ### Changed

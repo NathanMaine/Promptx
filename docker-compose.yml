@@ -1,40 +1,42 @@
-# promptx — hosted prompt expander, containerized.
+# promptx, hosted, in a container.
 #
-#   docker compose up -d                    # start (or switch to the image tag below)
+#   cp .env.example .env    # then set your key, your projects folder, your models
+#   docker compose up -d --build
 #   curl -s localhost:7331/api/version      # confirm what is running
 #
-# Update:  build the new tag, bump `image:` below, `docker compose up -d`.
-# Rollback: point `image:` back at the previous tag, `docker compose up -d`.
+# Update:   build the new tag, bump `image:` below, `docker compose up -d`.
+# Rollback: point `image:` back at the previous tag, then
+#           `docker compose up -d --no-build` (fails loudly if that image is
+#           gone, instead of building the current code under the old tag).
 #
-# EXACTLY ONE autostart mechanism may hold port 7331. If promptx.service
-# (systemd) is still enabled on this box, stop and disable it before bringing
-# this up — see docs/deployment.md.
+# Only one thing may hold port 7331. If a promptx systemd service is enabled
+# on this box, stop and disable it first (see docs/deployment.md).
 
 services:
   promptx:
-    image: promptx:0.5.0
+    image: promptx:0.6.0
     build:
       context: .
       args:
-        VERSION: "0.5.0"
+        VERSION: "0.6.0"
     container_name: promptx
-    # Match the owner of the bind-mounted files on the NAS (Natron:admin),
-    # so the scanner can read projects and the index volume stays writable.
-    user: "1000:10"
+    # Run as the owner of your project files, so the scanner can read them
+    # and the index volume stays writable. Set PROMPTX_UID / PROMPTX_GID in
+    # .env (`id -u`, `id -g`); both default to 1000.
+    user: "${PROMPTX_UID:-1000}:${PROMPTX_GID:-1000}"
     ports:
       - "7331:7331"
-    # Keys enter as environment variables only — the file itself never lands
-    # in the image or the container's filesystem.
+    # Keys enter as environment variables only: the .env file itself never
+    # lands in the image or the container's filesystem.
     env_file:
       - .env
     volumes:
       # The structural index, carried across image updates untouched.
       - ./.index:/app/.index
-      # Everything the scanner and folder picker may see — READ-ONLY. The
-      # server never writes to projects, and safe_root() already restricts
-      # the API to exactly these paths.
-      - /volume1/Projects:/volume1/Projects:ro
-      - /volume1/@home/Natron:/volume1/@home/Natron:ro
+      # Your projects, READ-ONLY, at /projects inside the container (the
+      # server's default scan root). Set PROMPTX_PROJECTS_DIR in .env to the
+      # folder that holds your projects. The server never writes to it.
+      - ${PROMPTX_PROJECTS_DIR:-./projects}:/projects:ro
     restart: unless-stopped
     read_only: true
     security_opt:

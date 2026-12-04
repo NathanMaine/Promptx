@@ -59,6 +59,12 @@ good at execution and weak at inference, runs it.
 
 ## What's new
 
+### 0.6.0: configure everything in `.env`
+
+Keys, local model servers, which folders may be scanned, the picker's model
+list and its labels are all settings now. Nothing about one particular network
+is built into the code. See [Configure it](#configure-it).
+
 ### 0.5.0: two jobs, two buttons
 
 The hosted page is now three numbered steps:
@@ -103,6 +109,30 @@ options need no key.
 
 No dependencies: Python 3.9+ standard library only, on purpose. It should run
 on a NAS with no pip.
+
+---
+
+## Configure it
+
+All settings live in one `.env` file. Start from the template:
+
+```bash
+cp .env.example .env
+chmod 600 .env
+```
+
+| You want | Set |
+|---|---|
+| Cloud models (all OpenRouter models in the picker) | `OPENROUTER_API_KEY` |
+| DeepSeek direct | `DEEPSEEK_API_KEY` |
+| Your own GPU (Ollama, vLLM, LM Studio, llama.cpp) | `PROMPTX_SPARK_URL` / `PROMPTX_SPARK_MODEL` and `PROMPTX_SPARK_VLLM_URL` / `PROMPTX_SPARK_VLLM_MODEL` for the hosted page; `PROMPTX_LOCAL_URL` / `PROMPTX_LOCAL_MODEL` for the command line. The model name must match what the server has loaded. |
+| What the picker calls your machine | `PROMPTX_LOCAL_LABEL` (blank: "Local model") |
+| Which folders the hosted page may scan | Docker: `PROMPTX_PROJECTS_DIR` (mounted read-only at `/projects`). Without Docker: `PROMPTX_ROOTS`. |
+| Your own list of models in the picker | `PROMPTX_MODELS_FILE`, a JSON list (format in [docs/deployment.md](docs/deployment.md#your-own-model-list)) |
+| A link back to your dashboard | `PROMPTX_HOME_URL` |
+
+Every setting is described in [`.env.example`](.env.example) and
+[docs/documentation.md](docs/documentation.md#configuration).
 
 ---
 

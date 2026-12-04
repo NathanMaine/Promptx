@@ -44,12 +44,13 @@ install can only see the filesystem of the machine it runs on.**
 | Install | Reached at | Can send a tree for |
 |---|---|---|
 | Local (`promptx`, `promptx-web`) | your own terminal / `localhost:7331` | your laptop's filesystem |
-| Hosted (`server.py`) | `http://<nas-ip>:7331` from any device | paths under `PROJECT_ROOTS` on that host |
+| Hosted (`server.py`) | `http://<server>:7331` from any device | folders under the configured project roots on that host |
 
 The hosted UI's project-folder field is not a file picker for your computer —
 it takes an absolute path **on the server**, and rejects anything outside
-`PROJECT_ROOTS`. Typing `/Users/you/myproject` into the NAS-hosted UI will not
-work, because that path does not exist on the NAS.
+the project roots (`PROMPTX_ROOTS`, or `/projects` in Docker). Typing
+`/Users/you/myproject` into the hosted page will not work, because that path
+does not exist on the server: use **Pick folder on this computer** instead.
 
 So: hosted copy for projects that live on the server, and for reaching promptx
 from a phone or a machine with nothing installed. Local copy for whatever you
@@ -147,7 +148,7 @@ The page plus a small JSON API. As of 0.4.0: `/api/expand`, `/api/lint`,
 {
   "request": "add retry logic to the api client",
   "model":   "google/gemini-2.5-flash-lite",
-  "dir":     "/volume1/Projects/myapp"
+  "dir":     "/projects/myapp"
 }
 ```
 
@@ -173,7 +174,7 @@ back as HTTP 200 — check for the `error` key, not the status code.
 which routes to `PROMPTX_SPARK_URL` instead of OpenRouter.
 
 ```bash
-curl -s http://10.0.4.88:7331/api/expand \
+curl -s http://<server>:7331/api/expand \
   -H 'Content-Type: application/json' \
   -d '{"request":"add retry logic","model":"google/gemini-2.5-flash-lite","dir":""}' \
   | python3 -c 'import json,sys; print(json.load(sys.stdin).get("text","")) '
@@ -201,10 +202,10 @@ live in `<index dir>/presets.json`; each change first copies the old file to
 OpenRouter credits and enumerate your project directory names. Keep it on the
 LAN. Do not port-forward it.
 
-`dir` is restricted to paths under `PROJECT_ROOTS` (`/volume1/Projects` and
-`/volume1/@home/Natron` by default) — edit that list at the top of `server.py`
-for your own box. That check is the only thing standing between the endpoint and
-an arbitrary directory listing of your NAS, so keep it.
+`dir` is restricted to paths under the project roots: `PROMPTX_ROOTS`, or
+`/projects` (the Docker mount) when unset, or your home folder if neither
+exists. Keep them narrow: that check is the only thing standing between the
+endpoint and a directory listing of the server.
 
 ---
 
@@ -330,27 +331,35 @@ proves the agent did something. Read both.
 
 ## Configuration
 
-Every setting is an environment variable, and every one has a default.
+Every setting is an environment variable (or a line in `.env`; see
+[`.env.example`](../.env.example)). Nothing about a particular network is
+built into the code.
 
 | Variable | Used by | Default |
 |---|---|---|
 | `OPENROUTER_API_KEY` | all | falls back to OpenCode's auth store, then `.env` |
-| `DEEPSEEK_API_KEY` | `server.py` | unset — only needed for the `deepseek-v4-flash` picker option |
+| `DEEPSEEK_API_KEY` | `server.py` | unset: only needed for the `deepseek-v4-flash` picker option |
 | `PROMPTX_MODEL` | `main.py` | `google/gemini-2.5-flash-lite` |
-| `PROMPTX_LOCAL_URL` | `main.py`, `web.py` | `http://10.0.4.93:11434/v1/chat/completions` |
-| `PROMPTX_LOCAL_MODEL` | `main.py`, `web.py` | `qwen3.6-uncensored:latest` |
-| `PROMPTX_SPARK_URL` | `server.py` | same as above |
-| `PROMPTX_SPARK_MODEL` | `server.py` | same as above |
-| `PROMPTX_SPARK_VLLM_URL` | `server.py` | `http://10.0.4.93:8000/v1/chat/completions` — the quicker vLLM engine |
-| `PROMPTX_SPARK_VLLM_MODEL` | `server.py` | whatever vLLM currently serves — must match, or the call fails |
-| `PROMPTX_ENV` | `server.py` | `/volume1/Projects/promptx/.env` |
+| `PROMPTX_LOCAL_URL` | `main.py`, `web.py` | `http://localhost:11434/v1/chat/completions` |
+| `PROMPTX_LOCAL_MODEL` | `main.py`, `web.py` | unset: required for `--local`, names the model your server has loaded |
+| `PROMPTX_SPARK_URL` | `server.py` | `http://localhost:11434/v1/chat/completions`: the Ollama slot |
+| `PROMPTX_SPARK_MODEL` | `server.py` | unset: the Ollama slot reports it is not configured |
+| `PROMPTX_SPARK_VLLM_URL` | `server.py` | `http://localhost:8000/v1/chat/completions`: the vLLM slot |
+| `PROMPTX_SPARK_VLLM_MODEL` | `server.py` | unset: must match what vLLM serves |
+| `PROMPTX_LOCAL_LABEL` | `server.py` | unset: the slots read "Local model · vLLM" and "Local model · Ollama"; set it to name your machine |
+| `PROMPTX_ROOTS` | `server.py` | `/projects` if it exists, else your home folder; comma-separated list |
+| `PROMPTX_HOME_URL` | `server.py` | unset: no back link and no OpenRouter referrer |
+| `PROMPTX_MODELS_FILE` | `server.py` | unset: the built-in picker list |
+| `PROMPTX_ENV` | `server.py` | `.env` next to `server.py` |
+| `PROMPTX_PROJECTS_DIR`, `PROMPTX_UID`, `PROMPTX_GID` | `docker-compose.yml` | `./projects`, `1000`, `1000` |
 | `PROMPTX_INDEX_DIR` | all | `~/.promptx/index` locally, `/app/.index` hosted |
-| `PROMPTX_MAX_FILES` | indexer | `2000` — files recorded in a `--scan` index |
-| `PROMPTX_MAX_RENDER_CHARS` | indexer | `240000` — rendered map size (~60K tokens) |
-| `PROMPTX_HOSTED_URL` | `main.py` (`--push`) | `http://10.0.4.88:7331` |
+| `PROMPTX_MAX_FILES` | indexer | `2000`: files recorded in a `--scan` index |
+| `PROMPTX_MAX_RENDER_CHARS` | indexer | `240000`: rendered map size (~60K tokens) |
+| `PROMPTX_HOSTED_URL` | `main.py` (`--push`) | `http://localhost:7331` |
 
-Note the naming split: `server.py` uses `SPARK_*` while the other two use
-`LOCAL_*`. Set both if you are configuring a box that runs all three.
+Note the naming split: `server.py` uses `SPARK_*` (kept from the original
+setup so existing configs keep working) while the other two use `LOCAL_*`.
+Set both if you are configuring a box that runs all three.
 
 ### How the key is found
 

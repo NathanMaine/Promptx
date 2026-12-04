@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""promptx — hosted prompt expander. Turns vague requests into explicit work orders.
+"""promptx, hosted: indexes projects and turns vague requests into explicit prompts.
 
-Runs on the NAS so it is always available. Reads its OpenRouter key from
-/volume1/Projects/promptx/.env (chmod 600).
+Runs on a NAS or any always-on box so every device on the network can use it.
+All configuration comes from environment variables or a .env file (see
+.env.example): API keys, local model endpoints, which folders may be scanned.
 
-    python3 promptx-server.py --port 7331
+    python3 server.py --port 7331 --host 0.0.0.0
 """
 
 import argparse
+import html
 import http.server
 import json
 import os
@@ -36,15 +38,37 @@ OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 # DeepSeek direct, using its own dedicated key rather than routing through
 # OpenRouter. Same OpenAI-compatible shape; context caching is automatic.
 DEEPSEEK_URL = "https://api.deepseek.com/chat/completions"
-SPARK_URL = os.getenv("PROMPTX_SPARK_URL", "http://10.0.4.93:11434/v1/chat/completions")
-SPARK_MODEL = os.getenv("PROMPTX_SPARK_MODEL", "qwen3.6-uncensored:latest")
-# The same box, quicker engine. vLLM serves one model at a time, so this
-# must match whatever is currently loaded — override it in .env when you
-# swap models.
-SPARK_VLLM_URL = os.getenv("PROMPTX_SPARK_VLLM_URL", "http://10.0.4.93:8000/v1/chat/completions")
-SPARK_VLLM_MODEL = os.getenv("PROMPTX_SPARK_VLLM_MODEL", "sakamakismile/KAT-Coder-V2.5-Dev-NVFP4")
-ENV_FILE = pathlib.Path(os.getenv("PROMPTX_ENV", "/volume1/Projects/promptx/.env"))
-PROJECT_ROOTS = ["/volume1/Projects", "/volume1/@home/Natron"]
+# Two local engines on your own hardware. The variable names keep their
+# original SPARK_ prefix so existing configs keep working; LOCAL_LABEL sets
+# what the picker calls the machine. No default model: it must match what the
+# server has loaded, so an unset model is reported, never guessed.
+SPARK_URL = os.getenv("PROMPTX_SPARK_URL", "http://localhost:11434/v1/chat/completions")
+SPARK_MODEL = os.getenv("PROMPTX_SPARK_MODEL", "")
+# vLLM serves one model at a time, so this must match whatever is loaded.
+SPARK_VLLM_URL = os.getenv("PROMPTX_SPARK_VLLM_URL", "http://localhost:8000/v1/chat/completions")
+SPARK_VLLM_MODEL = os.getenv("PROMPTX_SPARK_VLLM_MODEL", "")
+LOCAL_LABEL = os.getenv("PROMPTX_LOCAL_LABEL", "").strip()
+
+
+def _local_label(engine):
+    """"GPU box (local · vLLM)" with a label set, "Local model · vLLM" without."""
+    return f"{LOCAL_LABEL} (local · {engine})" if LOCAL_LABEL else f"Local model · {engine}"
+ENV_FILE = pathlib.Path(os.getenv("PROMPTX_ENV", str(pathlib.Path(__file__).resolve().parent / ".env")))
+# Optional link back to a dashboard or home page; no link when unset.
+HOME_URL = os.getenv("PROMPTX_HOME_URL", "").strip()
+
+
+def _project_roots(value):
+    """Folders the server may list and scan. PROMPTX_ROOTS is a list separated
+    by commas or the OS path separator. Unset: /projects (the Docker mount
+    point) if it exists, else the home directory."""
+    roots = [r.strip() for r in value.replace(os.pathsep, ",").split(",") if r.strip()]
+    if roots:
+        return roots
+    return ["/projects"] if pathlib.Path("/projects").is_dir() else [str(pathlib.Path.home())]
+
+
+PROJECT_ROOTS = _project_roots(os.getenv("PROMPTX_ROOTS", ""))
 # The container bind-mounts this project at /app, so /app/.index and
 # <script dir>/.index are THE SAME directory on disk. Resolving it from the
 # script's own location instead of hardcoding /app means the container and a
@@ -95,20 +119,39 @@ MODELS = [
      "284B mixture-of-experts, 13B active, 1M context. Uses a dedicated DeepSeek "
      "key, not OpenRouter. It is a reasoning model, so it thinks before it writes "
      "and gets a larger token budget here. $0.14 in / $0.28 out per 1M."),
-    ("__local_vllm__", "Spark (local · vLLM)", "free",
+    ("__local_vllm__", _local_label("vLLM"), "free",
      "Fastest local option",
-     "Runs on the DGX Spark's vLLM server — noticeably quicker than Ollama on "
-     "the same hardware. One model is live at a time: this option targets "
-     "PROMPTX_SPARK_VLLM_MODEL, so if a different model is loaded the call "
-     "fails — point the env var at it, or pick the Ollama option instead. "
-     "Nothing leaves the building and it costs nothing."),
-    ("__local__", "Spark (local · Ollama)", "free",
+     "Runs on your own vLLM server (PROMPTX_SPARK_VLLM_URL), usually quicker "
+     "than Ollama on the same hardware. vLLM serves one model at a time, so "
+     "PROMPTX_SPARK_VLLM_MODEL must name the model it has loaded. Nothing "
+     "leaves your network and it costs nothing."),
+    ("__local__", _local_label("Ollama"), "free",
      "Always-available local option",
-     "Uses the DGX Spark's Ollama model. Always loaded, so it works even when "
-     "vLLM is serving something else or is down. Nothing leaves the building "
-     "and it costs nothing, but it emits &lt;think&gt; reasoning traces and is more "
-     "verbose. Use it for sensitive work or when you are offline from the cloud."),
+     "Runs on your own Ollama server (PROMPTX_SPARK_URL) with the model named "
+     "in PROMPTX_SPARK_MODEL. Nothing leaves your network and it costs nothing. "
+     "Reasoning traces (&lt;think&gt;) are stripped from the output."),
 ]
+
+
+def _load_models(path):
+    """The picker list. PROMPTX_MODELS_FILE replaces it with your own JSON list
+    of [id, label, cost, strength, description] entries. A bad file stops the
+    server at startup with a plain message, rather than failing on first use."""
+    if not path:
+        return MODELS
+    try:
+        data = json.loads(pathlib.Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        raise SystemExit(f"promptx: cannot read PROMPTX_MODELS_FILE {path}: {e}")
+    if (not isinstance(data, list) or not data or not all(
+            isinstance(m, list) and len(m) == 5 and all(isinstance(x, str) for x in m)
+            for m in data)):
+        raise SystemExit(f"promptx: PROMPTX_MODELS_FILE {path} must be a non-empty JSON list "
+                         "of [id, label, cost, strength, description] string entries")
+    return [tuple(m) for m in data]
+
+
+MODELS = _load_models(os.getenv("PROMPTX_MODELS_FILE", "").strip())
 
 SYSTEM = """You rewrite vague software requests into explicit work orders for a \
 coding agent. You do NOT write the code. You produce instructions.
@@ -305,16 +348,20 @@ def expand(request, model, ctx_dir, opts=None, out=None):
                "max_tokens": max(6000 if deepseek else 2400, promptx_styles.token_budget(o))}
     headers = {"Content-Type": "application/json"}
     url = (SPARK_VLLM_URL if vllm else SPARK_URL) if local else (DEEPSEEK_URL if deepseek else OPENROUTER_URL)
+    if local and not payload["model"]:
+        var = "PROMPTX_SPARK_VLLM_MODEL" if vllm else "PROMPTX_SPARK_MODEL"
+        return None, (f"No local model configured. Set {var} to the model your server has "
+                      f"loaded (see .env.example), or pick another model.")
     if not local:
         key = deepseek_key() if deepseek else api_key()
         if not key:
             which = "DeepSeek" if deepseek else "OpenRouter"
             var = "DEEPSEEK_API_KEY" if deepseek else "OPENROUTER_API_KEY"
-            return None, (f"No {which} key configured on the NAS. Pick another model, or add "
-                          f"{var} to /volume1/Projects/promptx/.env")
+            return None, (f"No {which} key configured on the server. Pick another model, or set "
+                          f"{var} in the environment or in {ENV_FILE}")
         headers["Authorization"] = f"Bearer {key}"
-        if not deepseek:
-            headers["HTTP-Referer"] = "http://10.0.4.88:8888"
+        if HOME_URL and not deepseek:
+            headers["HTTP-Referer"] = HOME_URL   # OpenRouter's optional app attribution
         headers["X-Title"] = "promptx"
 
     try:
@@ -620,12 +667,12 @@ button.x{background:transparent;color:var(--muted);padding:0 6px;font-weight:500
 <header><span class="logo">✍️</span><div><h1>promptx</h1>
 <p class="sub">Turns a vague request into an explicit work order · paste the result into your coding agent</p></div>
 <button class="themebtn" id="tb">◑ Theme</button></header>
-<a class="back" href="http://10.0.4.88:8888/">← NAS Services</a>
+__BACKLINK__
 
 <div class="card">
   <div class="step"><span class="snum">1</span>Project<span class="sopt">optional · indexing a folder lets the prompt name real files</span></div>
   <div class="row">
-    <input type="text" id="dir" list="folders" placeholder="Project folder on the NAS, e.g. /volume1/Projects/my-app">
+    <input type="text" id="dir" list="folders" placeholder="Project folder on the server, e.g. __ROOT0__/my-app">
     <datalist id="folders"></datalist>
     <button class="ghost" id="pick">Pick folder on this computer…</button>
     <input type="file" id="picker" webkitdirectory directory multiple hidden>
@@ -1194,6 +1241,9 @@ class H(http.server.BaseHTTPRequestHandler):
             return
         body = (PAGE.replace("__MODELS__", json.dumps(MODELS))
             .replace("__ROOTS__", json.dumps(PROJECT_ROOTS))
+            .replace("__ROOT0__", html.escape(PROJECT_ROOTS[0].rstrip("/")))
+            .replace("__BACKLINK__", f'<a class="back" href="{html.escape(HOME_URL)}">← Home</a>'
+                     if HOME_URL else "")
             .replace("__STYLES__", json.dumps(promptx_styles.ui_meta()))
             .replace("__VERSION__", VERSION)).encode()
         self.send_response(200)

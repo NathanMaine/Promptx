@@ -14,7 +14,7 @@ work order — naming files, ordering operations, and adding a verification step
     promptx -c . -x "add user auth"          # expand, then execute via opencode
     promptx --copy "add user auth"           # expand and copy to clipboard
     promptx -m anthropic/claude-haiku-latest "..."   # pick any OpenRouter model
-    promptx --local "..."                    # use the Spark instead of OpenRouter
+    promptx --local "..."                    # use your own model server instead of OpenRouter
     promptx --models                         # show suggested models
 
 Expansion is one short call, so a cheap fast model is the right tool. Reasoning
@@ -24,8 +24,9 @@ output.
 Config via env (all optional):
     PROMPTX_MODEL       default google/gemini-flash-latest
     OPENROUTER_API_KEY  falls back to opencode's auth store
-    PROMPTX_LOCAL_URL   default http://10.0.4.93:11434/v1/chat/completions
-    PROMPTX_LOCAL_MODEL default qwen3.6-uncensored:latest
+    PROMPTX_LOCAL_URL   default http://localhost:11434/v1/chat/completions (Ollama)
+    PROMPTX_LOCAL_MODEL required for --local: the model your server has loaded
+    PROMPTX_HOSTED_URL  default http://localhost:7331 (where --push uploads)
 """
 
 import argparse
@@ -51,11 +52,12 @@ except ImportError:
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 DEFAULT_MODEL = os.getenv("PROMPTX_MODEL", "google/gemini-2.5-flash-lite")
-LOCAL_URL = os.getenv("PROMPTX_LOCAL_URL", "http://10.0.4.93:11434/v1/chat/completions")
-LOCAL_MODEL = os.getenv("PROMPTX_LOCAL_MODEL", "qwen3.6-uncensored:latest")
+LOCAL_URL = os.getenv("PROMPTX_LOCAL_URL", "http://localhost:11434/v1/chat/completions")
+# No default: it must name the model your server has loaded.
+LOCAL_MODEL = os.getenv("PROMPTX_LOCAL_MODEL", "")
 INDEX_DIR = pathlib.Path(os.getenv("PROMPTX_INDEX_DIR",
                                    str(pathlib.Path.home() / ".promptx/index")))
-HOSTED_URL = os.getenv("PROMPTX_HOSTED_URL", "http://10.0.4.88:7331")
+HOSTED_URL = os.getenv("PROMPTX_HOSTED_URL", "http://localhost:7331")
 
 SUGGESTED = [
     ("google/gemini-2.5-flash-lite", "$0.10/M — fast, clean output. Default."),
@@ -64,7 +66,7 @@ SUGGESTED = [
     ("meta-llama/llama-3.1-8b-instruct", "$0.05/M — small and literal"),
     ("inclusionai/ling-3.0-flash:free", "free tier — fine for this, rate limited"),
     ("anthropic/claude-haiku-4.5", "pricier, best instruction-following if it matters"),
-    ("--local", "the Spark — free, but emits thinking traces"),
+    ("--local", "your own model server (PROMPTX_LOCAL_URL); free"),
 ]
 
 SYSTEM = """You rewrite vague software requests into explicit work orders for a \
@@ -134,7 +136,7 @@ def api_key():
     raise SystemExit(
         "promptx: no OpenRouter key found.\n"
         "  set OPENROUTER_API_KEY, or run `opencode` and add the provider,\n"
-        "  or use --local to run against the Spark instead.")
+        "  or use --local to run against your own model server instead.")
 
 
 def repo_context(root, max_files=600):
@@ -238,6 +240,10 @@ def expand(request, model, context=None, local=False, timeout=180, deep=None):
                 f"is missing from the tree, say so explicitly and instruct the "
                 f"agent to create it first.")
 
+    if local and not LOCAL_MODEL:
+        sys.exit("promptx: --local needs PROMPTX_LOCAL_MODEL, the model your server has "
+                 "loaded (and PROMPTX_LOCAL_URL if it is not Ollama on localhost). "
+                 "See .env.example.")
     payload = {
         "model": LOCAL_MODEL if local else model,
         "messages": [{"role": "system", "content": SYSTEM_DEEP if deep else SYSTEM},
@@ -295,7 +301,7 @@ def main():
     ap.add_argument("-m", "--model", default=DEFAULT_MODEL,
                     help=f"OpenRouter model (default {DEFAULT_MODEL})")
     ap.add_argument("--local", action="store_true",
-                    help="use the Spark instead of OpenRouter")
+                    help="use your own model server (PROMPTX_LOCAL_URL / PROMPTX_LOCAL_MODEL) instead of OpenRouter")
     ap.add_argument("--copy", action="store_true", help="copy result to clipboard")
     ap.add_argument("--raw", action="store_true", help="no header, just the prompt")
     ap.add_argument("--models", action="store_true", help="show suggested models")

@@ -21,8 +21,9 @@ import urllib.request
 import webbrowser
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
-LOCAL_URL = os.getenv("PROMPTX_LOCAL_URL", "http://10.0.4.93:11434/v1/chat/completions")
-LOCAL_MODEL = os.getenv("PROMPTX_LOCAL_MODEL", "qwen3.6-uncensored:latest")
+LOCAL_URL = os.getenv("PROMPTX_LOCAL_URL", "http://localhost:11434/v1/chat/completions")
+# No default: it must name the model your server has loaded.
+LOCAL_MODEL = os.getenv("PROMPTX_LOCAL_MODEL", "")
 INDEX_DIR = pathlib.Path(os.getenv("PROMPTX_INDEX_DIR",
                                    str(pathlib.Path.home() / ".promptx/index")))
 
@@ -44,7 +45,7 @@ MODELS = [
     ("meta-llama/llama-3.1-8b-instruct", "Llama 3.1 8B — small, literal"),
     ("inclusionai/ling-3.0-flash:free", "Ling 3.0 Flash — free tier"),
     ("anthropic/claude-haiku-4.5", "Claude Haiku — best instructions"),
-    ("__local__", "Spark (local) — free, slower, verbose"),
+    ("__local__", "Local model server: free, slower, verbose"),
 ]
 
 SYSTEM = """You rewrite vague software requests into explicit work orders for a \
@@ -184,6 +185,9 @@ def expand(request, model, ctx_dir):
                 f"agent to create it first.")
 
     local = model == "__local__"
+    if local and not LOCAL_MODEL:
+        return None, ("No local model configured. Set PROMPTX_LOCAL_MODEL to the model your "
+                      "server has loaded (see .env.example).")
     payload = {
         "model": LOCAL_MODEL if local else model,
         "messages": [{"role": "system", "content": SYSTEM_DEEP if deep else SYSTEM},
@@ -195,7 +199,7 @@ def expand(request, model, ctx_dir):
     if not local:
         key = api_key()
         if not key:
-            return None, "No OpenRouter key found. Set OPENROUTER_API_KEY, or pick the Spark model."
+            return None, "No OpenRouter key found. Set OPENROUTER_API_KEY, or pick the local model."
         headers["Authorization"] = f"Bearer {key}"
         headers["HTTP-Referer"] = "http://localhost"
         headers["X-Title"] = "promptx-web"
@@ -426,7 +430,7 @@ def main():
 
     url = f"http://localhost:{args.port}"
     if not api_key():
-        print("note: no OpenRouter key found — the Spark (local) model will still work")
+        print("note: no OpenRouter key found: the local model option will still work")
     with Server(("127.0.0.1", args.port), Handler) as httpd:
         print(f"promptx-web v{VERSION} → {url}   (ctrl-c to stop)")
         if not args.no_open:
