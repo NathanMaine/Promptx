@@ -136,7 +136,8 @@ remembered project folder, and expansion history in browser localStorage.
 
 ### HTTP API
 
-Two endpoints. That is the whole surface.
+The page plus a small JSON API. As of 0.4.0: `/api/expand`, `/api/lint`,
+`/api/guide`, `/api/presets`, `/api/folders`, `/api/scan`, `/api/index`, `/api/version`.
 
 **`GET /`** → the HTML page. Any other path returns 404.
 
@@ -150,7 +151,17 @@ Two endpoints. That is the whole surface.
 }
 ```
 
-Response is either `{"text": "1. Create ..."}` or `{"error": "..."}`. Both come
+Optional since 0.4.0: an `opts` object choosing the output style, for example
+`{"shape": "stages", "small_model": true, "addons": ["loop_guard"], "plain": "strict"}`.
+Keys: `shape` (work_order, stages, single, requirements, fix_writing, image),
+`addons` (verify, cot, plan_wait, test_first, loop_guard, ask_first,
+self_review, alternatives, fact_check), `plain` (off, pragmatic, strict),
+`format` (markdown, xml, plain), `small_model`, `general_vague`, and the text
+fields `role`, `audience`, `exclude`, `examples`, `failure` (2,000 characters
+each). Unknown keys and values are ignored. Omit `opts` for 0.3.0 behavior.
+
+Response is either `{"text": "1. Create ...", "opts": {...}, "version": "0.4.0",
+"lint": [...]}` or `{"error": "..."}`. Both come
 back as HTTP 200 — check for the `error` key, not the status code.
 
 `model` accepts any id from the `MODELS` table, plus the sentinel `__local__`
@@ -162,6 +173,22 @@ curl -s http://10.0.4.88:7331/api/expand \
   -d '{"request":"add retry logic","model":"google/gemini-2.5-flash-lite","dir":""}' \
   | python3 -c 'import json,sys; print(json.load(sys.stdin).get("text","")) '
 ```
+
+**`POST /api/lint`** with `{"text": "...", "opts": {...}, "kind": "input"}`
+returns `{"lint": [{"rule", "source", "term", "count", "hint"}]}`. `kind`
+"input" checks only for vague words; anything else applies every rule that
+fits the chosen shape and language level.
+
+**`POST /api/guide`** with `{"opts": {...}, "request": "..."}` returns
+`{"guide": {"output", "effects", "warnings", "length"}, "system", "user"}`:
+a plain-English description of the options and the exact system prompt and
+user message they produce (without any project folder map). No model call.
+
+**`GET /api/presets`** lists built-in and saved presets. **`POST /api/presets`**
+with `{"action": "save" | "delete", "name": "...", "opts": {...}}` changes one.
+Names are 1 to 60 characters and cannot reuse a built-in name. Saved presets
+live in `<index dir>/presets.json`; each change first copies the old file to
+`<index dir>/presets-history/` (last 20 kept).
 
 ### Security
 

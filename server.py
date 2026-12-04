@@ -28,6 +28,10 @@ try:
 except ImportError:
     VERSION = "unknown"
 
+# Output styles, presets and the vague-word lint (0.4.0). Required: the page
+# draws its controls from it.
+import promptx_styles
+
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 # DeepSeek direct, using its own dedicated key rather than routing through
 # OpenRouter. Same OpenAI-compatible shape; context caching is automatic.
@@ -257,8 +261,14 @@ def deep_context(ctx_dir):
     return promptx_index.render(idx)
 
 
-def expand(request, model, ctx_dir):
+def expand(request, model, ctx_dir, opts=None, lint_into=None):
+    """lint_into: optional list, filled with lint findings for the MODEL's text
+    only, before promptx appends its own warning, verification or lint blocks."""
+    o = promptx_styles.normalize(opts)
     ctx, deep = None, None
+    # Fixing grammar or writing an image prompt has no use for a project tree.
+    if o["shape"] in promptx_styles.STANDALONE:
+        ctx_dir = ""
     if ctx_dir and ctx_dir.strip():
         ctx_dir = ctx_dir.strip()
         deep = deep_context(ctx_dir)
@@ -285,10 +295,13 @@ def expand(request, model, ctx_dir):
     deepseek = model.startswith("deepseek-")
     # Reasoning models spend part of the completion budget thinking before they
     # emit anything; at 2400 the answer can come back empty.
+    system = promptx_styles.system_prompt(SYSTEM_DEEP if deep else SYSTEM, o)
+    user = promptx_styles.user_message(user, o)
     payload = {"model": (SPARK_VLLM_MODEL if vllm else SPARK_MODEL) if local else model,
-               "messages": [{"role": "system", "content": SYSTEM_DEEP if deep else SYSTEM},
+               "messages": [{"role": "system", "content": system},
                             {"role": "user", "content": user}],
-               "temperature": 0.3, "max_tokens": 6000 if deepseek else 2400}
+               "temperature": 0.3,
+               "max_tokens": max(6000 if deepseek else 2400, promptx_styles.token_budget(o))}
     headers = {"Content-Type": "application/json"}
     url = (SPARK_VLLM_URL if vllm else SPARK_URL) if local else (DEEPSEEK_URL if deepseek else OPENROUTER_URL)
     if not local:
@@ -325,6 +338,8 @@ def expand(request, model, ctx_dir):
         if m in text:
             text = text.split(m)[-1]
     text = text.strip()
+    if lint_into is not None:
+        lint_into.extend(promptx_styles.lint(text, o, "output"))
 
     # A work order that stops mid-sentence is worse than a short one: the agent
     # executes the visible steps and never learns the rest existed. Surface it.
@@ -337,7 +352,8 @@ def expand(request, model, ctx_dir):
     # promptx_index.verification_block for why this is not a second model.
     if deep and promptx_index is not None:
         idx = promptx_index.load_index(ctx_dir, INDEX_DIR)
-        if idx and not promptx_index.has_verification(text):
+        if (idx and promptx_styles.wants_verification_block(o)
+                and not promptx_index.has_verification(text)):
             text = text + "\n\n" + promptx_index.verification_block(idx)
         if idx:
             text += promptx_index.lint_block(promptx_index.lint_plan(text, idx))
@@ -518,6 +534,30 @@ pre{background:var(--chip);border:1px solid var(--line);border-radius:12px;paddi
 .hitem:hover{border-color:var(--accent)}
 .hq{font-size:13.5px}.hm{color:var(--muted);font-size:12px;margin-top:2px}
 footer{color:var(--muted);font-size:12.5px;margin-top:34px;border-top:1px solid var(--line);padding-top:14px}
+[hidden]{display:none!important}
+.sty{margin-top:14px;border-top:1px solid var(--line);padding-top:12px}
+.sgrp{display:flex;gap:6px 14px;flex-wrap:wrap;align-items:center;margin-top:8px;font-size:13.5px}
+.slab{color:var(--muted);font-size:12px;text-transform:uppercase;letter-spacing:.06em;
+  font-weight:700;min-width:74px}
+.sgrp label{display:inline-flex;gap:5px;align-items:center;cursor:pointer}
+.sgrp label.off{opacity:.4;cursor:default}
+.sgrp select{flex:0 1 auto;min-width:150px;padding:6px 10px}
+.sgrp button{padding:6px 12px;font-size:13px}
+.sdesc{color:var(--muted);font-size:12.5px;margin-top:6px;min-height:1.2em}
+details.more{margin-top:10px}details.more summary{cursor:pointer;color:var(--muted);font-size:13px}
+.fld{margin-top:8px}.fld span{display:block;font-size:12.5px;color:var(--muted);margin-bottom:3px}
+.fld textarea{min-height:44px;font-size:13.5px;padding:8px 10px}
+.guide{margin-top:12px;background:var(--chip);border:1px solid var(--line);border-radius:10px;
+  padding:12px 14px;font-size:13.5px}
+.ghead{font-size:12px;text-transform:uppercase;letter-spacing:.06em;font-weight:700;color:var(--muted)}
+.gout{margin-top:6px;font-weight:600}
+.guide ul{margin:6px 0 0;padding-left:18px}.guide li{margin-top:3px}
+.gwarn li{color:#d97706}.glen{color:var(--muted);font-size:12.5px;margin-top:6px}
+.guide pre{margin-top:8px;max-height:320px;overflow:auto;font-size:12px}
+.lint{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.chip{background:var(--chip);border:1px solid var(--line);border-radius:99px;padding:2px 10px;
+  font-size:12px;color:var(--muted)}
+.chip b{color:#d97706;font-weight:650}
 </style></head><body><div class="wrap">
 <header><span class="logo">✍️</span><div><h1>promptx</h1>
 <p class="sub">Turns a vague request into an explicit work order · paste the result into your coding agent</p></div>
@@ -526,6 +566,32 @@ footer{color:var(--muted);font-size:12.5px;margin-top:34px;border-top:1px solid 
 
 <div class="card">
   <textarea id="q" placeholder="What do you want done?&#10;e.g. build out the gtm adapters package" autofocus></textarea>
+  <div class="lint" id="qlint"></div>
+  <div class="sty">
+    <div class="sgrp"><span class="slab">Preset</span><select id="preset"></select>
+      <button class="ghost" id="psave">Save as…</button>
+      <button class="ghost" id="pdel" hidden>Delete</button>
+      <span class="ixstat err" id="pwarn" hidden></span></div>
+    <div class="sgrp" id="shapes"><span class="slab">Shape</span></div>
+    <div class="sdesc" id="shdesc"></div>
+    <div class="sgrp" id="addons"><span class="slab">Add-ons</span></div>
+    <div class="sgrp"><span class="slab">Language</span><select id="plain"></select>
+      <span class="slab">Format</span><select id="fmt"></select>
+      <label title="Also flag common prompt words like simple, fast, clean (promptx's own list)">
+        <input type="checkbox" id="gvague"> flag general vague words</label></div>
+    <details class="more" id="more"><summary>More: role, audience, exclude, examples, last failure</summary>
+      <div id="fields"></div></details>
+    <div class="guide" id="guide">
+      <div class="ghead">What this combination does</div>
+      <div class="gout" id="gout"></div>
+      <ul class="geff" id="geff"></ul>
+      <ul class="gwarn" id="gwarn"></ul>
+      <div class="glen" id="glen"></div>
+      <details class="more" id="gexact"><summary>Show the instructions sent to the model (without a project folder)</summary>
+        <div class="hint">System prompt, then your message, exactly as sent when no project folder is set. With a folder, the file map is added to your message, and an indexed folder also swaps in the structural-map version of the base rules.</div>
+        <pre id="gsys"></pre><pre id="gusr"></pre></details>
+    </div>
+  </div>
   <div class="row">
     <input type="text" id="dir" list="folders" placeholder="Project folder (optional) — e.g. /volume1/Projects/my-app">
     <datalist id="folders"></datalist>
@@ -552,6 +618,7 @@ footer{color:var(--muted);font-size:12.5px;margin-top:34px;border-top:1px solid 
     <span><button class="ghost" id="again">Try again</button>
     <button id="copy">Copy</button></span></div>
   <pre id="res"></pre>
+  <div class="lint" id="olint"></div>
 </div>
 
 <div class="hist" id="hist" hidden><h2>Earlier</h2><div id="hlist"></div></div>
@@ -823,13 +890,123 @@ function drawModel(){
 $('model').onchange=()=>{localStorage.setItem('px_model',$('model').value);drawModel()};
 drawModel();
 
+/* ---- output styles, presets and the vague-word lint (0.4.0) ---- */
+const STY=__STYLES__;
+const SHAPE_LABEL=Object.fromEntries(STY.shapes.map(s=>[s[0],s[1]]));
+function optsFrom(o){return Object.assign({},STY.defaults,o||{},
+  {addons:[...((o&&o.addons)||[])]})}
+let OPTS=optsFrom(JSON.parse(localStorage.getItem('px_opts')||'null'));
+function addSel(sel,items,val){sel.innerHTML='';items.forEach(i=>{const o=document.createElement('option');
+  o.value=i[0];o.textContent=i[1];sel.appendChild(o)});sel.value=val}
+function buildStyles(){
+  STY.shapes.forEach(s=>{const l=document.createElement('label');l.title=s[2];
+    l.innerHTML='<input type="radio" name="shape">';l.firstChild.value=s[0];
+    l.append(' '+s[1]);$('shapes').appendChild(l);
+    if(s[0]==='stages'){const m=document.createElement('label');m.id='smwrap';
+      m.title='Tighter limits for a ~2B model such as MiniCPM5';
+      m.innerHTML='<input type="checkbox" id="small"> small model';$('shapes').appendChild(m)}});
+  STY.addons.forEach(a=>{const l=document.createElement('label');l.title=a[2];l.dataset.shapes=a[3].join(',');
+    l.innerHTML='<input type="checkbox" class="addon">';l.firstChild.value=a[0];
+    l.append(' '+a[1]);$('addons').appendChild(l)});
+  addSel($('plain'),STY.plain,'off');addSel($('fmt'),STY.formats,'markdown');
+  STY.fields.forEach(f=>{const d=document.createElement('label');d.className='fld';
+    d.innerHTML='<span></span><textarea class="xf"></textarea>';d.children[0].textContent=f[1];
+    d.children[1].dataset.k=f[0];d.children[1].placeholder=f[2];$('fields').appendChild(d)});
+  /* #preset has its own handler: picking a preset is not a manual edit */
+  document.querySelectorAll('.sty input,.sty select:not(#preset),.sty textarea').forEach(el=>{
+    el.addEventListener('change',readOpts);if(el.tagName==='TEXTAREA')el.addEventListener('input',readOpts)})}
+function drawStyles(){
+  document.querySelectorAll('input[name=shape]').forEach(r=>r.checked=r.value===OPTS.shape);
+  const sh=STY.shapes.find(s=>s[0]===OPTS.shape);$('shdesc').textContent=sh?sh[2]:'';
+  $('smwrap').hidden=OPTS.shape!=='stages';$('small').checked=!!OPTS.small_model;
+  document.querySelectorAll('#addons label').forEach(l=>{const ok=l.dataset.shapes.split(',').includes(OPTS.shape);
+    const cb=l.firstChild;cb.disabled=!ok;l.className=ok?'':'off';cb.checked=ok&&OPTS.addons.includes(cb.value)});
+  const alone=STY.standalone.includes(OPTS.shape);
+  $('plain').value=OPTS.plain;$('plain').disabled=alone;
+  $('fmt').value=OPTS.format;$('fmt').disabled=alone;$('gvague').checked=OPTS.general_vague!==false;
+  /* only assign when different, so typing mid-text does not move the caret */
+  document.querySelectorAll('.xf').forEach(t=>{const v=OPTS[t.dataset.k]||'';if(t.value!==v)t.value=v;
+    t.disabled=OPTS.shape==='fix_writing'||(OPTS.shape==='image'&&t.dataset.k==='role')});
+  if(STY.fields.some(f=>OPTS[f[0]]))$('more').open=true}
+function readOpts(){
+  const r=document.querySelector('input[name=shape]:checked');
+  const shape=r?r.value:'work_order';
+  /* filter against the NEWLY chosen shape, not the checkboxes' old disabled state */
+  const fits=v=>(STY.addons.find(a=>a[0]===v)||[,,,[]])[3].includes(shape);
+  const o={shape,small_model:$('small').checked,
+    addons:[...document.querySelectorAll('.addon')].filter(c=>c.checked&&fits(c.value)).map(c=>c.value),
+    plain:$('plain').value,format:$('fmt').value,general_vague:$('gvague').checked};
+  document.querySelectorAll('.xf').forEach(t=>o[t.dataset.k]=t.value);
+  setOpts(o)}
+/* Any manual change means the settings no longer match the chosen preset. */
+function setOpts(o){OPTS=optsFrom(o);localStorage.setItem('px_opts',JSON.stringify(OPTS));
+  $('preset').value='';drawStyles();$('pdel').hidden=true;lintInput()}
+function styleTag(o){o=o||{};const bits=[SHAPE_LABEL[o.shape]||'Work order'];
+  if(o.small_model)bits.push('small model');(o.addons||[]).forEach(a=>{const x=STY.addons.find(y=>y[0]===a);
+    if(x)bits.push(x[1])});if(o.plain&&o.plain!=='off')bits.push('plain: '+o.plain);
+  if(o.format&&o.format!=='markdown')bits.push(o.format);return bits.join(' + ')}
+
+let PRESETS={builtin:[],user:[]};
+async function loadPresets(sel){
+  try{PRESETS=await (await fetch('/api/presets')).json()}
+  catch(e){PRESETS={builtin:[],user:[],warning:'could not load presets: '+e}}
+  $('pwarn').textContent=PRESETS.warning||'';$('pwarn').hidden=!PRESETS.warning;
+  const p=$('preset');p.innerHTML='<option value="">(none)</option>';
+  [['Built-in','builtin'],['Saved on the NAS','user']].forEach(([lab,k])=>{
+    if(!(PRESETS[k]||[]).length)return;const g=document.createElement('optgroup');g.label=lab;
+    PRESETS[k].forEach(x=>{const o=document.createElement('option');o.value=k+':'+x.name;
+      o.textContent=x.name+(x.version?'  (v'+x.version+')':'');g.appendChild(o)});p.appendChild(g)});
+  p.value=sel||'';$('pdel').hidden=!(p.value||'').startsWith('user:')}
+$('preset').onchange=()=>{const v=$('preset').value;if(!v){$('pdel').hidden=true;return}
+  const [k,...n]=v.split(':');const x=(PRESETS[k]||[]).find(y=>y.name===n.join(':'));
+  if(x){OPTS=optsFrom(x.opts);localStorage.setItem('px_opts',JSON.stringify(OPTS));drawStyles();lintInput()}
+  $('pdel').hidden=k!=='user'};
+$('psave').onclick=async()=>{const name=(prompt('Save the current settings as a preset on the NAS. Name:')||'').trim();
+  if(!name)return;
+  if((PRESETS.user||[]).some(x=>x.name===name)&&
+     !confirm('A saved preset named "'+name+'" already exists. Replace it?'))return;
+  const r=await (await fetch('/api/presets',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action:'save',name,opts:OPTS})})).json();
+  if(r.error){alert(r.error);return}await loadPresets('user:'+name)};
+$('pdel').onclick=async()=>{const v=$('preset').value;if(!v.startsWith('user:'))return;const name=v.slice(5);
+  if(!confirm('Delete the preset "'+name+'"? A copy of the previous preset file is kept on the NAS.'))return;
+  const r=await (await fetch('/api/presets',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({action:'delete',name})})).json();if(r.error){alert(r.error);return}await loadPresets('')};
+
+function drawLint(el,items){el.innerHTML='';(items||[]).forEach(f=>{const c=document.createElement('span');
+  c.className='chip';c.title=f.rule+' · source: '+f.source;
+  c.innerHTML='<b></b> <i></i>';c.children[0].textContent=f.term+(f.count>1?' ×'+f.count:'');
+  c.children[1].textContent=f.hint;c.children[1].style.fontStyle='normal';el.appendChild(c)})}
+/* the guide follows every option change; the exact-text view also follows typing */
+function fillList(el,items){el.innerHTML='';(items||[]).forEach(t=>{const li=document.createElement('li');
+  li.textContent=t;el.appendChild(li)});el.hidden=!(items||[]).length}
+let guideT=0,guideSeq=0;
+function drawGuide(){clearTimeout(guideT);guideT=setTimeout(async()=>{const my=++guideSeq;
+  try{const r=await (await fetch('/api/guide',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({opts:OPTS,request:$('q').value.trim()||'(your request goes here)'})})).json();
+    if(my!==guideSeq)return;  /* a newer request is in flight; drop this stale answer */
+    $('gout').textContent='Output: '+r.guide.output;fillList($('geff'),r.guide.effects);
+    fillList($('gwarn'),r.guide.warnings);$('glen').textContent=r.guide.length;
+    $('gsys').textContent=r.system;$('gusr').textContent=r.user}
+  catch(e){$('gout').textContent='guide unavailable: '+e}},250)}
+let lintT=0;
+function lintInput(){drawGuide();clearTimeout(lintT);lintT=setTimeout(async()=>{const t=$('q').value.trim();
+  if(!t){drawLint($('qlint'),[]);return}
+  try{const r=await (await fetch('/api/lint',{method:'POST',headers:{'Content-Type':'application/json'},
+    body:JSON.stringify({text:t,opts:OPTS,kind:'input'})})).json();drawLint($('qlint'),r.lint)}catch(e){}},600)}
+$('q').addEventListener('input',lintInput);
+buildStyles();drawStyles();loadPresets('');lintInput();
+
 let hist=JSON.parse(localStorage.getItem('px_hist')||'[]'),last='';
 function drawHist(){if(!hist.length){$('hist').hidden=true;return}
   $('hist').hidden=false;$('hlist').innerHTML='';
   hist.slice(0,6).forEach(h=>{const d=document.createElement('div');d.className='hitem';
     d.innerHTML='<div class="hq"></div><div class="hm"></div>';
-    d.children[0].textContent=h.q;d.children[1].textContent=h.model;
-    d.onclick=()=>{show(h.text,h.model);$('q').value=h.q};$('hlist').appendChild(d)})}
+    d.children[0].textContent=h.q;
+    d.children[1].textContent=h.model+(h.opts?' · '+styleTag(h.opts):'')+(h.v?' · v'+h.v:'');
+    d.onclick=()=>{show(h.text,h.model);$('q').value=h.q;drawLint($('olint'),h.lint);
+      /* entries from before 0.4.0 carry no opts: they were made with the defaults */
+      setOpts(h.opts||STY.defaults)};$('hlist').appendChild(d)})}
 function show(t,m,isErr){last=t;$('out').hidden=false;$('res').textContent=t;
   $('res').className=isErr?'err':'';$('meta').textContent=isErr?'error':m;
   $('copy').style.display=isErr?'none':'';$('res').scrollIntoView({behavior:'smooth',block:'nearest'})}
@@ -838,11 +1015,12 @@ async function run(){const q=$('q').value.trim();if(!q)return;
   localStorage.setItem('px_dir',dir);localStorage.setItem('px_model',model);
   $('go').disabled=true;$('go').innerHTML='<span class="spin"></span>';
   $('out').hidden=false;$('res').textContent='Thinking…';$('res').className='';
-  $('meta').textContent=model;$('copy').style.display='none';
+  $('meta').textContent=model;$('copy').style.display='none';drawLint($('olint'),[]);
   try{const r=await fetch('/api/expand',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({request:q,model,dir})});const d=await r.json();
-    if(d.error){show(d.error,model,true)}else{show(d.text,model);
-      hist.unshift({q,model,text:d.text});hist=hist.slice(0,20);
+      body:JSON.stringify({request:q,model,dir,opts:OPTS})});const d=await r.json();
+    if(d.error){show(d.error,model,true)}else{const tag=model+' · '+styleTag(d.opts)+' · v'+d.version;
+      show(d.text,tag);drawLint($('olint'),d.lint);
+      hist.unshift({q,model,text:d.text,opts:d.opts,v:d.version,lint:d.lint});hist=hist.slice(0,20);
       localStorage.setItem('px_hist',JSON.stringify(hist));drawHist()}}
   catch(e){show(String(e),model,true)}
   $('go').disabled=false;$('go').textContent='Expand'}
@@ -868,7 +1046,11 @@ class H(http.server.BaseHTTPRequestHandler):
             return
 
         if route == "/api/version":
-            self._j({"version": VERSION})
+            self._j({"version": VERSION, "styles_schema": promptx_styles.SCHEMA})
+            return
+
+        if route == "/api/presets":
+            self._j(promptx_styles.list_presets(INDEX_DIR))
             return
 
         if route not in ("/", "/index.html"):
@@ -876,6 +1058,7 @@ class H(http.server.BaseHTTPRequestHandler):
             return
         body = (PAGE.replace("__MODELS__", json.dumps(MODELS))
             .replace("__ROOTS__", json.dumps(PROJECT_ROOTS))
+            .replace("__STYLES__", json.dumps(promptx_styles.ui_meta()))
             .replace("__VERSION__", VERSION)).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
@@ -892,10 +1075,35 @@ class H(http.server.BaseHTTPRequestHandler):
             return
 
         if self.path == "/api/expand":
+            opts = promptx_styles.normalize(p.get("opts"))
+            findings = []
             text, err = expand(p.get("request", ""),
                                p.get("model", MODELS[0][0]),
-                               p.get("dir", ""))
-            self._j({"error": err} if err else {"text": text})
+                               p.get("dir", ""), opts, findings)
+            self._j({"error": err} if err else
+                    {"text": text, "opts": opts, "version": VERSION, "lint": findings})
+            return
+
+        if self.path == "/api/lint":
+            self._j({"lint": promptx_styles.lint(str(p.get("text", ""))[:20000],
+                                                 promptx_styles.normalize(p.get("opts")),
+                                                 "input" if p.get("kind") == "input" else "output")})
+            return
+
+        if self.path == "/api/guide":
+            # What the chosen options will do, plus the exact instructions that
+            # would be sent. No model call. Without a project folder: a folder
+            # adds its file map to the user message at expand time.
+            o = promptx_styles.normalize(p.get("opts"))
+            req = str(p.get("request", ""))[:20000]
+            self._j({"guide": promptx_styles.guide(o),
+                     "system": promptx_styles.system_prompt(SYSTEM, o),
+                     "user": promptx_styles.user_message(req, o)})
+            return
+
+        if self.path == "/api/presets":
+            self._j(promptx_styles.change_preset(INDEX_DIR, p.get("action"), p.get("name"),
+                                                 p.get("opts"), VERSION))
             return
 
         if self.path == "/api/scan":

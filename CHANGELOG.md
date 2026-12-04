@@ -3,6 +3,78 @@
 Notable changes. Bug detail — symptom, diagnosis, fix — lives in
 [docs/FIELD-NOTES.md](docs/FIELD-NOTES.md); this is the summary.
 
+## 0.4.0 - 2026-12-03
+
+### Added
+- **Output styles** on the hosted page, sent as an optional `opts` object on
+  `POST /api/expand`. With no `opts` (or all defaults) the model payload is
+  byte-identical to 0.3.0, so old clients and history are unaffected.
+  - Shapes (pick one): Work order (the 0.3.0 output), Chained stages (with a
+    "small model" switch for ~2B models such as MiniCPM5), Single reply,
+    Requirements spec (numbered "shall" statements with acceptance checks),
+    Fix my writing (grammar only, no expanding), Image prompt (art direction
+    for image generators).
+  - Add-ons (any): Verify first, Reason step by step, Plan then wait, Test
+    first, Loop guard, Ask before guessing, Self-review, Alternative
+    approaches, Fact-check list.
+  - Plain technical English: Off, Pragmatic, Strict (ASD-STE100 style).
+  - Format: Markdown, XML tags, Plain text.
+  - Five free-text fields under "More": Role, Audience / background, Exclude,
+    Examples, What went wrong last time. These go into the user message,
+    never the system prompt.
+- **Vague-word lint**, deterministic, no model call. Flags weak phrases and
+  vague amounts (word lists from NASA GSFC's requirements study, Wilson),
+  ASD-STE100-style issues (long sentences, possible passive voice, condition
+  after the command, synonym drift, hedges, filler), and promptx's own list of
+  vague prompt words (can be switched off). Runs on your request as you type
+  (`POST /api/lint`) and on every expansion (`lint` in the response).
+- **Presets stored on the NAS** (`presets.json` in the index directory) and
+  picked from the page. Five built-ins: MiniCPM coder, Claude build, Fix my
+  writing, Requirements, Image prompt. Every save or delete first copies the
+  previous file to `presets-history/` (last 20 kept), so any preset change
+  can be undone. `GET /api/presets`, `POST /api/presets` (`save` / `delete`).
+- **"What this combination does" guide**, live under the options: the
+  expected output, what each selected option adds, warnings for combinations
+  that work against each other or overload a small model, and a typical
+  length (word counts measured on Qwen with no add-ons). "Show the exact
+  instructions sent to the model" displays the composed system prompt and
+  your message. `POST /api/guide`, no model call.
+- Version stamp on every expansion: the response carries `version` and the
+  applied `opts`, and the history list shows the model, style and version
+  that produced each entry.
+- `tests/test_styles.py`: 36 stdlib unit tests, including a check that no
+  `opts` reproduces the 0.3.0 system prompts (read from the `v0.3.0` git tag)
+  and payload exactly, and a guide check across all 27,648 option
+  combinations.
+
+### Changed
+- Token budget is 4000 when any style option is set (was a fixed 2400);
+  defaults keep 2400.
+- The code-built VERIFICATION block for indexed folders is only appended to
+  the Work order shape.
+- `/api/version` also reports `styles_schema`.
+
+### Hardening (from an independent review before release)
+- Non-string option values (lists, objects) are ignored instead of crashing
+  the request.
+- A corrupt or hand-broken `presets.json` is reported on the page and saves
+  are refused, instead of the file silently reading as empty and being
+  overwritten. Earlier copies stay in `presets-history/`.
+- History copies are named by nanosecond timestamp, so pruning always removes
+  the oldest.
+- Saving over an existing preset name asks first.
+- The output lint covers only the model's text, not blocks promptx appends.
+- Fix my writing and Image prompt ignore the Language level, so a strict
+  level can never turn your "should" into "must". Image prompt ignores Role.
+- The guide panel drops stale responses, and its instructions view is labeled
+  as showing the request without a project folder.
+
+### Rollback
+Images are tagged by version, so rolling back is a tag swap: set
+`image: promptx:0.3.0` in `docker-compose.yml`, then `docker compose up -d`.
+0.3.0 ignores the new `opts` field and never reads `presets.json`, so the
+saved presets stay on disk for a later re-upgrade.
+
 ## 0.3.0 — 2026-08-05
 
 ### Added
