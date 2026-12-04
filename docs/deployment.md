@@ -104,7 +104,7 @@ update and rollback are a tag change, never hand-copied files. Keys enter via
 
 ```bash
 cd /srv/promptx
-mkdir -p .index && sudo chown "$(id -u):$(id -g)" .index   # where indexes and presets are saved
+mkdir -p .index && sudo chown 1000:1000 .index   # use your PROMPTX_UID:PROMPTX_GID
 docker compose up -d --build
 curl -s localhost:7331/api/version    # {"version": "0.6.0", ...}
 ```

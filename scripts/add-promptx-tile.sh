@@ -90,11 +90,32 @@ CARD = (
     f'    <a class="open" href="{h.escape(url)}" target="_blank" rel="noopener">Open ↗</a></div>\n'
 )
 
+def card_end(start):
+    """Index just past the </div> that closes the <div> opening at start."""
+    depth, i = 0, start
+    while True:
+        o, c = page.find("<div", i), page.find("</div>", i)
+        if c == -1:
+            return -1
+        if o != -1 and o < c:
+            depth, i = depth + 1, o + 4
+        else:
+            depth, i = depth - 1, c + 6
+            if depth == 0:
+                return i
+
+
 at = -1
 if section:
     anchor = page.find(section)
     if anchor != -1:
-        at = page.find("</div></div>", anchor)
+        # the section runs until the next heading; add after its last card
+        nxt = [x for x in (page.find(t, anchor + len(section)) for t in ("<h1", "<h2", "<h3", "<section"))
+               if x != -1]
+        region_end = min(nxt) if nxt else len(page)
+        last = page.rfind('<div class="card"', anchor, region_end)
+        if last != -1:
+            at = card_end(last)
 if at == -1:
     at = page.rfind("</body>")
 if at == -1:
