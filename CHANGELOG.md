@@ -3,6 +3,61 @@
 Notable changes. Bug detail — symptom, diagnosis, fix — lives in
 [docs/FIELD-NOTES.md](docs/FIELD-NOTES.md); this is the summary.
 
+## 0.5.0 - 2026-12-03
+
+### Changed
+- **The page is three numbered steps**, so the two features each have their
+  own go button: **1 Project** (pick a folder, then Scan folder / Rescan
+  folder, or Pick folder on this computer), **2 Request** (styles, guide,
+  expander model, **Expand prompt**), **3 Result**. A "Using project: X"
+  chip next to Expand prompt shows which folder the prompt will use; its
+  close button drops the folder for this prompt.
+
+### Added
+- **One box per stage.** Chained-stages output is split into separate,
+  labeled code boxes, each with a "done" tick. With "small model" on, the
+  STOP RULES are appended to every stage, so each pasted stage carries them.
+  Anything promptx appends (cut-off warning, plan lint) is shown in its own
+  box. Other shapes stay one box. `parts` in the `/api/expand` response.
+- **Hover-to-copy** on every result and map box: a Copy button appears in
+  the top-right corner on hover (always visible on touch screens), with a
+  fallback for the plain-HTTP NAS page where the clipboard API is blocked.
+- **View project map** for an indexed folder: **Summary** (folders, file
+  types, entry points, README line, busiest files) or **Full map** (the exact
+  structural map the expander reads). `POST /api/map`, no model call.
+
+- **Loop guard is guaranteed in code.** If Loop guard is on and the expander
+  leaves the STOP RULES out (seen in testing with Qwen), promptx appends the
+  standard rules and says so on the page; with "small model" they are then
+  attached to every stage like any other rules.
+- **Copy all stages** button, and a warning above the stages when the output
+  was cut off at the token limit.
+
+### Fixed (independent review)
+- Stage headings inside code fences no longer split a stage.
+- STOP RULES are found wherever the model puts them (before, between or after
+  the stages) and end at the next heading, so a trailing notes section is not
+  copied into every stage; ordinary sentences like "Stop rules apply" are not
+  mistaken for the section.
+- Preset history prunes only its own numbered copies, so files named another
+  way can never crowd them out.
+- The "Using project" chip is hidden for Fix my writing and Image prompt,
+  which do not use a folder.
+- A malformed index pushed from another machine gives a clear error in the
+  map viewer instead of a dead request.
+- The copy button reports failure instead of always saying "Copied".
+- The map viewer clears after a rescan instead of showing the old map.
+
+### Fixed (CodeRabbit review)
+- Single reply no longer accepts Plan then wait, Test first, Ask before
+  guessing or Loop guard, which need tools or follow-up it forbids.
+- Preset history copies are numbered in sequence instead of by clock, so a
+  backward clock change cannot make pruning delete the newest copy.
+
+### Rollback
+`image: promptx:0.4.0` (or `0.3.0`) in `docker-compose.yml`, then
+`docker compose up -d --no-build`.
+
 ## 0.4.0 - 2026-12-03
 
 ### Added

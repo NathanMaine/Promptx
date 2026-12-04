@@ -137,7 +137,7 @@ remembered project folder, and expansion history in browser localStorage.
 ### HTTP API
 
 The page plus a small JSON API. As of 0.4.0: `/api/expand`, `/api/lint`,
-`/api/guide`, `/api/presets`, `/api/folders`, `/api/scan`, `/api/index`, `/api/version`.
+`/api/guide`, `/api/map`, `/api/presets`, `/api/folders`, `/api/scan`, `/api/index`, `/api/version`.
 
 **`GET /`** → the HTML page. Any other path returns 404.
 
@@ -160,8 +160,13 @@ self_review, alternatives, fact_check), `plain` (off, pragmatic, strict),
 fields `role`, `audience`, `exclude`, `examples`, `failure` (2,000 characters
 each). Unknown keys and values are ignored. Omit `opts` for 0.3.0 behavior.
 
-Response is either `{"text": "1. Create ...", "opts": {...}, "version": "0.4.0",
-"lint": [...]}` or `{"error": "..."}`. Both come
+Response is either `{"text": "1. Create ...", "opts": {...}, "version": "0.5.0",
+"lint": [...], "parts": null}` or `{"error": "..."}`. For the chained-stages
+shape, `parts` is `{"intro", "stages": [{"n", "title", "text"}], "rules",
+"rules_attached", "tail"}` when the output has at least 2 stage headings.
+
+**`POST /api/map`** with `{"dir": "...", "mode": "summary" | "full"}` returns
+`{"text", "mode", "file_count"}` for an indexed folder, or `{"error"}`. Both come
 back as HTTP 200 — check for the `error` key, not the status code.
 
 `model` accepts any id from the `MODELS` table, plus the sentinel `__local__`

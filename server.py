@@ -261,9 +261,10 @@ def deep_context(ctx_dir):
     return promptx_index.render(idx)
 
 
-def expand(request, model, ctx_dir, opts=None, lint_into=None):
-    """lint_into: optional list, filled with lint findings for the MODEL's text
-    only, before promptx appends its own warning, verification or lint blocks."""
+def expand(request, model, ctx_dir, opts=None, out=None):
+    """out: optional dict, filled with "lint" (findings) and "parts" (stage
+    boxes, or None) for the MODEL's text only, before promptx appends its own
+    warning, verification or lint blocks."""
     o = promptx_styles.normalize(opts)
     ctx, deep = None, None
     # Fixing grammar or writing an image prompt has no use for a project tree.
@@ -338,8 +339,14 @@ def expand(request, model, ctx_dir, opts=None, lint_into=None):
         if m in text:
             text = text.split(m)[-1]
     text = text.strip()
-    if lint_into is not None:
-        lint_into.extend(promptx_styles.lint(text, o, "output"))
+    lint = promptx_styles.lint(text, o, "output")
+    text, rules_added = promptx_styles.ensure_stop_rules(text, o)
+    model_text = text
+    if out is not None:
+        out["lint"] = lint
+        out["rules_added"] = rules_added
+        out["parts"] = (promptx_styles.split_stages(text, attach_rules=o["small_model"])
+                        if o["shape"] == "stages" else None)
 
     # A work order that stops mid-sentence is worse than a short one: the agent
     # executes the visible steps and never learns the rest existed. Surface it.
@@ -357,7 +364,33 @@ def expand(request, model, ctx_dir, opts=None, lint_into=None):
             text = text + "\n\n" + promptx_index.verification_block(idx)
         if idx:
             text += promptx_index.lint_block(promptx_index.lint_plan(text, idx))
+    if out is not None and out.get("parts"):
+        # Whatever promptx appended (cut-off warning, plan lint) is shown
+        # under the stage boxes instead of being lost.
+        out["parts"]["tail"] = text[len(model_text):].strip()
     return text, None
+
+
+def project_map(ctx_dir, mode):
+    """The stored index as text: a short summary, or the full structural map
+    (the same text the expander reads). Inert data, like deep_context, so it
+    works for indexes pushed from another machine too."""
+    if promptx_index is None:
+        return {"error": "promptx_index.py is not installed next to server.py"}
+    d = (ctx_dir or "").strip() if isinstance(ctx_dir, str) else ""
+    if not d:
+        return {"error": "pick a project folder first"}
+    idx = promptx_index.load_index(d, INDEX_DIR)
+    if not idx or not idx.get("files"):
+        return {"error": "this folder is not indexed yet: scan it first"}
+    full = mode == "full"
+    try:
+        text = promptx_index.render(idx) if full else promptx_styles.map_summary(idx)
+    except (AttributeError, TypeError, ValueError) as e:
+        # a malformed index pushed from another machine; say so instead of a dead request
+        return {"error": f"this index is malformed ({type(e).__name__}): rescan the folder"}
+    return {"text": text, "mode": "full" if full else "summary",
+            "file_count": idx.get("file_count", 0)}
 
 
 def do_scan(ctx_dir, force=False):
@@ -558,6 +591,27 @@ details.more{margin-top:10px}details.more summary{cursor:pointer;color:var(--mut
 .chip{background:var(--chip);border:1px solid var(--line);border-radius:99px;padding:2px 10px;
   font-size:12px;color:var(--muted)}
 .chip b{color:#d97706;font-weight:650}
+.step{display:flex;align-items:center;gap:9px;font-weight:700;font-size:15.5px;margin-bottom:10px}
+.snum{display:inline-grid;place-items:center;width:23px;height:23px;border-radius:50%;
+  background:var(--accent);color:#fff;font-size:12.5px;flex:none}
+.sopt{color:var(--muted);font-weight:400;font-size:12.5px}
+.ixrow .ixstat{flex:1}
+.usechip{display:inline-flex;align-items:center;gap:4px;background:var(--chip);border:1px solid var(--line);
+  border-radius:99px;padding:4px 6px 4px 12px;font-size:13px;color:var(--muted)}
+.usechip b{color:var(--ink);font-weight:600}
+button.x{background:transparent;color:var(--muted);padding:0 6px;font-weight:500}
+.intro{white-space:pre-wrap;font-size:13.5px;margin:2px 0 4px}
+.cbox{margin-top:14px}
+.chead{display:flex;justify-content:space-between;align-items:center;gap:10px;
+  font-weight:650;font-size:13.5px;margin-bottom:6px}
+.chead label{font-weight:400;color:var(--muted);font-size:12.5px;display:inline-flex;gap:5px;cursor:pointer}
+.cwrap{position:relative}
+.cbtn{position:absolute;top:8px;right:8px;opacity:0;transition:opacity .15s;padding:5px 11px;
+  font-size:12px;background:var(--panel);color:var(--ink);border:1px solid var(--line);font-weight:600}
+.cwrap:hover .cbtn,.cbtn:focus-visible{opacity:1}
+@media (hover:none){.cbtn{opacity:1}}
+.cbox.done pre{opacity:.45}
+#mapbox pre{max-height:420px;overflow:auto}
 </style></head><body><div class="wrap">
 <header><span class="logo">✍️</span><div><h1>promptx</h1>
 <p class="sub">Turns a vague request into an explicit work order · paste the result into your coding agent</p></div>
@@ -565,6 +619,31 @@ details.more{margin-top:10px}details.more summary{cursor:pointer;color:var(--mut
 <a class="back" href="http://10.0.4.88:8888/">← NAS Services</a>
 
 <div class="card">
+  <div class="step"><span class="snum">1</span>Project<span class="sopt">optional · indexing a folder lets the prompt name real files</span></div>
+  <div class="row">
+    <input type="text" id="dir" list="folders" placeholder="Project folder on the NAS, e.g. /volume1/Projects/my-app">
+    <datalist id="folders"></datalist>
+    <button class="ghost" id="pick">Pick folder on this computer…</button>
+    <input type="file" id="picker" webkitdirectory directory multiple hidden>
+  </div>
+  <div class="ixrow">
+    <span class="ixstat" id="ixstat"></span>
+    <button id="scan" hidden>Scan folder</button>
+    <button id="refresh" hidden>Rescan folder</button>
+  </div>
+  <div class="prog" id="prog" hidden>
+    <div class="ptrack"><div class="pbar" id="pbar"></div></div>
+    <div class="ptxt" id="ptxt"></div>
+  </div>
+  <details class="more" id="mapd" hidden><summary>View project map</summary>
+    <div class="sgrp"><button class="ghost" id="msum">Summary</button>
+      <button class="ghost" id="mfull">Full map</button><span class="ixstat" id="mmeta"></span></div>
+    <div id="mapbox"></div>
+  </details>
+</div>
+
+<div class="card">
+  <div class="step"><span class="snum">2</span>Request</div>
   <textarea id="q" placeholder="What do you want done?&#10;e.g. build out the gtm adapters package" autofocus></textarea>
   <div class="lint" id="qlint"></div>
   <div class="sty">
@@ -593,31 +672,20 @@ details.more{margin-top:10px}details.more summary{cursor:pointer;color:var(--mut
     </div>
   </div>
   <div class="row">
-    <input type="text" id="dir" list="folders" placeholder="Project folder (optional) — e.g. /volume1/Projects/my-app">
-    <datalist id="folders"></datalist>
-    <select id="model"></select>
-    <button id="go">Expand</button>
+    <select id="model" title="The model that rewrites your request"></select>
+    <span class="usechip" id="usechip" hidden>Using project: <b id="usename"></b>
+      <button class="x" id="usex" title="Do not use a project folder for this prompt">✕</button></span>
+    <button id="go">Expand prompt</button>
   </div>
-  <div class="ixrow">
-    <button class="ghost" id="scan">Scan folder</button>
-    <button class="ghost" id="refresh" hidden>Refresh</button>
-    <button class="ghost" id="pick">Scan a folder on this computer…</button>
-    <input type="file" id="picker" webkitdirectory directory multiple hidden>
-    <span class="ixstat" id="ixstat"></span>
-  </div>
-  <div class="prog" id="prog" hidden>
-    <div class="ptrack"><div class="pbar" id="pbar"></div></div>
-    <div class="ptxt" id="ptxt"></div>
-  </div>
-  <div class="hint">⌘↵ / Ctrl↵ to submit · a folder lets it name real paths · <b>Scan</b> reads the code structure so it can answer questions about what is already there</div>
+  <div class="hint">⌘↵ / Ctrl↵ to expand · the model above rewrites your request; it is not the model you paste the result into</div>
   <div class="mbox" id="mbox"></div>
 </div>
 
-<div class="out" id="out" hidden>
+<div class="card out" id="out" hidden>
+  <div class="step"><span class="snum">3</span>Result</div>
   <div class="outhead"><span class="meta" id="meta"></span>
-    <span><button class="ghost" id="again">Try again</button>
-    <button id="copy">Copy</button></span></div>
-  <pre id="res"></pre>
+    <button class="ghost" id="again">Try again</button></div>
+  <div id="res"></div>
   <div class="lint" id="olint"></div>
 </div>
 
@@ -657,11 +725,31 @@ function pushHint(d){
      key came from the browser picker, and `promptx -c promptx` would be wrong. */
   const cli=d.startsWith('/')
     ? ', or run <code>promptx -c '+esc(d)+' --scan --push</code> on that machine' : '';
-  return 'click <b>Scan a folder on this computer…</b> and pick it'+cli}
+  return 'click <b>Pick folder on this computer…</b> and pick it'+cli}
+/* step 1 -> step 2 link: which folder the prompt will use, and the map viewer */
+let mapFor='';
+function drawUse(){
+  const d=$('dir').value.trim(),f=curFolder();
+  /* Fix my writing and Image prompt never use a project folder */
+  $('usechip').hidden=!d||STY.standalone.includes(OPTS.shape);
+  $('usename').textContent=d.replace(/\/+$/,'').split('/').pop()+
+    (f&&f.indexed?' (indexed)':' (file names only)');
+  $('mapd').hidden=!(f&&f.indexed);
+  if(mapFor!==d){mapFor=d;$('mapbox').innerHTML='';$('mmeta').textContent=''}}
+async function loadMap(mode){
+  const d=$('dir').value.trim();$('mmeta').textContent='loading…';$('mapbox').innerHTML='';
+  try{const r=await (await fetch('/api/map',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({dir:d,mode})})).json();
+    if(r.error){$('mmeta').textContent=r.error;return}
+    $('mmeta').textContent=(r.mode==='full'?'full map':'summary')+' · '+r.file_count+' files · '+
+      r.text.length.toLocaleString()+' characters';
+    $('mapbox').appendChild(codeBox(r.text))}
+  catch(e){$('mmeta').textContent='map failed: '+e}}
 function drawIx(){
+  drawUse();
   const d=$('dir').value.trim(),f=curFolder(),s=$('ixstat');
   const scan=$('scan'),ref=$('refresh');
-  $('pick').textContent='Scan a folder on this computer…';
+  $('pick').textContent='Pick folder on this computer…';
   if(!d){s.textContent='';s.className='ixstat';scan.hidden=true;ref.hidden=true;return}
   const here=onThisHost(d);
   const base=d.replace(/\/+$/,'').split('/').pop();
@@ -692,6 +780,7 @@ function drawIx(){
 async function loadFolders(){
   try{const r=await fetch('/api/folders');FOLDERS=(await r.json()).folders||[]}
   catch(e){FOLDERS=[]}
+  mapFor='';   /* folders reload after every scan: drop any map shown from before it */
   const dl=$('folders');dl.innerHTML='';
   FOLDERS.forEach(f=>{const o=document.createElement('option');o.value=f.path;
     if(f.indexed)o.label='indexed · '+f.file_count+' files';dl.appendChild(o)});
@@ -927,7 +1016,8 @@ function drawStyles(){
   /* only assign when different, so typing mid-text does not move the caret */
   document.querySelectorAll('.xf').forEach(t=>{const v=OPTS[t.dataset.k]||'';if(t.value!==v)t.value=v;
     t.disabled=OPTS.shape==='fix_writing'||(OPTS.shape==='image'&&t.dataset.k==='role')});
-  if(STY.fields.some(f=>OPTS[f[0]]))$('more').open=true}
+  if(STY.fields.some(f=>OPTS[f[0]]))$('more').open=true;
+  drawUse()}
 function readOpts(){
   const r=document.querySelector('input[name=shape]:checked');
   const shape=r?r.value:'work_order';
@@ -997,39 +1087,80 @@ function lintInput(){drawGuide();clearTimeout(lintT);lintT=setTimeout(async()=>{
 $('q').addEventListener('input',lintInput);
 buildStyles();drawStyles();loadPresets('');lintInput();
 
-let hist=JSON.parse(localStorage.getItem('px_hist')||'[]'),last='';
+let hist=JSON.parse(localStorage.getItem('px_hist')||'[]');
 function drawHist(){if(!hist.length){$('hist').hidden=true;return}
   $('hist').hidden=false;$('hlist').innerHTML='';
   hist.slice(0,6).forEach(h=>{const d=document.createElement('div');d.className='hitem';
     d.innerHTML='<div class="hq"></div><div class="hm"></div>';
     d.children[0].textContent=h.q;
     d.children[1].textContent=h.model+(h.opts?' · '+styleTag(h.opts):'')+(h.v?' · v'+h.v:'');
-    d.onclick=()=>{show(h.text,h.model);$('q').value=h.q;drawLint($('olint'),h.lint);
+    d.onclick=()=>{show(h.text,h.tag||h.model,false,h.parts,h.rules_added);$('q').value=h.q;drawLint($('olint'),h.lint);
       /* entries from before 0.4.0 carry no opts: they were made with the defaults */
       setOpts(h.opts||STY.defaults)};$('hlist').appendChild(d)})}
-function show(t,m,isErr){last=t;$('out').hidden=false;$('res').textContent=t;
-  $('res').className=isErr?'err':'';$('meta').textContent=isErr?'error':m;
-  $('copy').style.display=isErr?'none':'';$('res').scrollIntoView({behavior:'smooth',block:'nearest'})}
+
+/* ---- result boxes: each one has a copy button that appears on hover ---- */
+async function copyText(t,btn){
+  /* navigator.clipboard needs a secure context; the NAS page is plain HTTP */
+  let ok=true;
+  try{await navigator.clipboard.writeText(t)}
+  catch(e){const a=document.createElement('textarea');a.value=t;document.body.appendChild(a);
+    a.select();try{ok=document.execCommand('copy')}catch(e2){ok=false}a.remove()}
+  const label=btn.dataset.label||'Copy';
+  btn.textContent=ok?'Copied ✓':'Copy failed: select the text and press ⌘C';
+  setTimeout(()=>btn.textContent=label,ok?1400:3500)}
+function codeBox(t,isErr){const w=document.createElement('div');w.className='cwrap';
+  const p=document.createElement('pre');p.textContent=t;if(isErr)p.className='err';w.appendChild(p);
+  if(!isErr){const b=document.createElement('button');b.className='cbtn';b.textContent='Copy';
+    b.title='Copy this box';b.onclick=()=>copyText(t,b);w.appendChild(b)}
+  return w}
+function headedBox(title,t,doneTick){const c=document.createElement('div');c.className='cbox';
+  const h=document.createElement('div');h.className='chead';const s=document.createElement('span');
+  s.textContent=title;h.appendChild(s);
+  if(doneTick){const l=document.createElement('label');l.innerHTML='<input type="checkbox"> done';
+    l.firstChild.onchange=e=>c.classList.toggle('done',e.target.checked);h.appendChild(l)}
+  c.appendChild(h);c.appendChild(codeBox(t));return c}
+function show(t,m,isErr,parts,rulesAdded){$('out').hidden=false;const res=$('res');res.innerHTML='';
+  $('meta').textContent=isErr?'error':m;
+  if(rulesAdded&&!isErr){const a=document.createElement('div');a.className='hint';
+    a.textContent='Loop guard: the expander left the STOP RULES out, so promptx added the standard ones.';
+    res.appendChild(a)}
+  if(isErr){res.appendChild(codeBox(t,true))}
+  else if(parts&&parts.stages&&parts.stages.length>1){
+    if(parts.intro){const i=document.createElement('div');i.className='intro';i.textContent=parts.intro;res.appendChild(i)}
+    if((parts.tail||'').includes('CUT OFF')){const w=document.createElement('div');w.className='ixstat err';
+      w.textContent='This output was cut off at the token limit: the last stage is probably incomplete. See the box at the bottom.';
+      res.appendChild(w)}
+    const n=document.createElement('div');n.className='hint';
+    n.textContent=parts.stages.length+' stages: paste them in order, one at a time. Hover a box to copy it.'+
+      (parts.rules_attached?' The stop rules are already included in every stage.':'')+' ';
+    const all=document.createElement('button');all.className='ghost';all.dataset.label='Copy all stages';
+    all.textContent='Copy all stages';all.style.cssText='padding:3px 10px;font-size:12px';
+    all.onclick=()=>copyText(t,all);n.appendChild(all);
+    res.appendChild(n);
+    parts.stages.forEach(s=>res.appendChild(headedBox(s.title,s.text,true)));
+    if(parts.rules&&!parts.rules_attached)res.appendChild(headedBox('Stop rules (paste with any stage)',parts.rules));
+    if(parts.tail)res.appendChild(headedBox('Added by promptx',parts.tail))}
+  else{res.appendChild(codeBox(t))}
+  $('out').scrollIntoView({behavior:'smooth',block:'nearest'})}
 async function run(){const q=$('q').value.trim();if(!q)return;
   const model=$('model').value,dir=$('dir').value.trim();
   localStorage.setItem('px_dir',dir);localStorage.setItem('px_model',model);
   $('go').disabled=true;$('go').innerHTML='<span class="spin"></span>';
-  $('out').hidden=false;$('res').textContent='Thinking…';$('res').className='';
-  $('meta').textContent=model;$('copy').style.display='none';drawLint($('olint'),[]);
+  $('out').hidden=false;$('res').innerHTML='<pre>Thinking…</pre>';
+  $('meta').textContent=model;drawLint($('olint'),[]);
   try{const r=await fetch('/api/expand',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({request:q,model,dir,opts:OPTS})});const d=await r.json();
     if(d.error){show(d.error,model,true)}else{const tag=model+' · '+styleTag(d.opts)+' · v'+d.version;
-      show(d.text,tag);drawLint($('olint'),d.lint);
-      hist.unshift({q,model,text:d.text,opts:d.opts,v:d.version,lint:d.lint});hist=hist.slice(0,20);
-      localStorage.setItem('px_hist',JSON.stringify(hist));drawHist()}}
+      show(d.text,tag,false,d.parts,d.rules_added);drawLint($('olint'),d.lint);
+      hist.unshift({q,model,tag,text:d.text,parts:d.parts,rules_added:d.rules_added,
+        opts:d.opts,v:d.version,lint:d.lint});
+      hist=hist.slice(0,20);localStorage.setItem('px_hist',JSON.stringify(hist));drawHist()}}
   catch(e){show(String(e),model,true)}
-  $('go').disabled=false;$('go').textContent='Expand'}
+  $('go').disabled=false;$('go').textContent='Expand prompt'}
 $('go').onclick=run;$('again').onclick=run;
 $('q').addEventListener('keydown',e=>{if((e.metaKey||e.ctrlKey)&&e.key==='Enter')run()});
-$('copy').onclick=async()=>{try{await navigator.clipboard.writeText(last)}
-  catch(e){const t=document.createElement('textarea');t.value=last;document.body.appendChild(t);
-    t.select();document.execCommand('copy');t.remove()}
-  $('copy').textContent='Copied ✓';setTimeout(()=>$('copy').textContent='Copy',1400)};
+$('usex').onclick=()=>{$('dir').value='';localStorage.setItem('px_dir','');drawIx()};
+$('msum').onclick=()=>loadMap('summary');$('mfull').onclick=()=>loadMap('full');
 drawHist();
 </script></div></body></html>"""
 
@@ -1076,12 +1207,18 @@ class H(http.server.BaseHTTPRequestHandler):
 
         if self.path == "/api/expand":
             opts = promptx_styles.normalize(p.get("opts"))
-            findings = []
+            info = {}
             text, err = expand(p.get("request", ""),
                                p.get("model", MODELS[0][0]),
-                               p.get("dir", ""), opts, findings)
+                               p.get("dir", ""), opts, info)
             self._j({"error": err} if err else
-                    {"text": text, "opts": opts, "version": VERSION, "lint": findings})
+                    {"text": text, "opts": opts, "version": VERSION,
+                     "lint": info.get("lint", []), "parts": info.get("parts"),
+                     "rules_added": info.get("rules_added", False)})
+            return
+
+        if self.path == "/api/map":
+            self._j(project_map(p.get("dir", ""), p.get("mode")))
             return
 
         if self.path == "/api/lint":

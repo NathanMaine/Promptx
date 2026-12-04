@@ -606,6 +606,125 @@ def lint(text, o, kind="output"):
     return found
 
 # ---------------------------------------------------------------------------
+# result parts: one copyable box per stage (0.5.0)
+# ---------------------------------------------------------------------------
+
+_STAGE = re.compile(r"^#{1,4}[ \t]*\**[ \t]*Stage[ \t]+(\d+)\b[^\n]*$", re.M | re.I)
+# Upper case only, as the Loop guard block writes it, so an ordinary sentence
+# such as "Stop rules apply here" inside a stage is never cut out.
+_RULES = re.compile(r"^[ \t]*(?:#{1,4}[ \t]*)?\**[ \t]*STOP RULES\b[^\n]*$", re.M)
+_HEADING = re.compile(r"^#{1,4}[ \t]+\S", re.M)
+_FENCE = re.compile(r"```.*?(?:```|\Z)", re.S)
+
+
+def _mask_fences(text):
+    """Same length, with code fences blanked, so headings inside code are not
+    mistaken for stage or rules headings. Offsets stay valid for slicing."""
+    return _FENCE.sub(lambda m: re.sub(r"[^\n]", " ", m.group(0)), text)
+
+
+STOP_RULES_BLOCK = """STOP RULES
+WARNING: Do not delete or overwrite any file that the task does not name.
+CAUTION: If the same step fails 3 times, stop. Report the error, the 3 attempts, and the likely cause.
+CAUTION: Stop after 20 commands or tool calls in total, and report progress.
+NOTE: If your output starts to repeat itself, stop and say so."""
+
+
+def ensure_stop_rules(text, o):
+    """Loop guard in code, not by sampling: the expander sometimes leaves the
+    STOP RULES out even when asked. Returns (text, added)."""
+    if "loop_guard" not in o["addons"] or _RULES.search(_mask_fences(text or "")):
+        return text, False
+    return (text.rstrip() + "\n\n" + STOP_RULES_BLOCK), True
+
+
+def split_stages(text, attach_rules=False):
+    """Cut chained-stage output into separately copyable parts.
+
+    Returns None unless there are at least 2 stage headings, so anything that
+    does not look like stages stays one box. The STOP RULES section is cut out
+    wherever it appears (before, between or after the stages) and ends at the
+    next heading. With attach_rules it is appended to every stage, so each
+    pasted stage carries it (a small model forgets rules it saw prompts ago).
+    """
+    text = text or ""
+    masked = _mask_fences(text)
+    rules = ""
+    m = _RULES.search(masked)
+    if m:
+        nxt = _HEADING.search(masked, m.end())
+        r_end = nxt.start() if nxt else len(text)
+        rules = text[m.start():r_end].strip()
+        text, masked = text[:m.start()] + text[r_end:], masked[:m.start()] + masked[r_end:]
+    heads = list(_STAGE.finditer(masked))
+    if len(heads) < 2:
+        return None
+    end = len(text)
+    stages = []
+    for i, h in enumerate(heads):
+        body = text[h.start():(heads[i + 1].start() if i + 1 < len(heads) else end)].strip()
+        title = re.sub(r"^#+\s*\**\s*", "", h.group(0)).strip(" *")
+        stages.append({"n": int(h.group(1)), "title": title,
+                       "text": body + ("\n\n" + rules if attach_rules and rules else "")})
+    return {"intro": text[:heads[0].start()].strip(), "stages": stages,
+            "rules": rules, "rules_attached": bool(attach_rules and rules)}
+
+# ---------------------------------------------------------------------------
+# project map summary (0.5.0)
+# ---------------------------------------------------------------------------
+
+ENTRY_NAMES = {"main.py", "app.py", "server.py", "manage.py", "cli.py", "__main__.py",
+               "index.html", "index.js", "index.ts", "main.js", "main.ts", "main.go",
+               "main.rs", "lib.rs", "package.json", "pyproject.toml", "requirements.txt",
+               "setup.py", "go.mod", "Cargo.toml", "Dockerfile", "docker-compose.yml",
+               "Makefile", "README.md"}
+
+
+def map_summary(index):
+    """A short, deterministic overview of an index: what is in the project."""
+    # A pushed index comes from another machine over the LAN: do not trust its
+    # shape. Non-dict entries count as plain files; non-list defs as none.
+    raw = index.get("files") if isinstance(index.get("files"), dict) else {}
+    files = {}
+    for r, e in raw.items():
+        e = e if isinstance(e, dict) else {}
+        files[str(r)] = {"doc": e.get("doc") if isinstance(e.get("doc"), str) else "",
+                         "defs": e.get("defs") if isinstance(e.get("defs"), list) else []}
+    rels = sorted(files)
+    when = time.strftime("%Y-%m-%d %H:%M", time.localtime(index.get("scanned_at", 0)))
+    out = [f"Project: {index.get('root')}",
+           f"{index.get('file_count', len(rels))} files, indexed {when}"
+           + (" (from another machine)" if index.get("remote") else "")
+           + (", index truncated" if index.get("truncated") else "")]
+
+    def top(counter, n):
+        return ", ".join(f"{k} ({v})" for k, v in
+                         sorted(counter.items(), key=lambda kv: (-kv[1], kv[0]))[:n])
+
+    folders, types = {}, {}
+    for r in rels:
+        parts = r.split("/")
+        key = parts[0] + "/" if len(parts) > 1 else "(top level)"
+        folders[key] = folders.get(key, 0) + 1
+        ext = pathlib.PurePosixPath(r).suffix.lower() or "(no extension)"
+        types[ext] = types.get(ext, 0) + 1
+    out += ["", "Folders: " + top(folders, 12), "File types: " + top(types, 10)]
+
+    entries = [r for r in rels if r.rsplit("/", 1)[-1] in ENTRY_NAMES and r.count("/") <= 1]
+    if entries:
+        out += ["", "Likely entry points and config: " + ", ".join(entries[:15])]
+    readme = next((r for r in rels if r.lower() in ("readme.md", "readme")), None)
+    doc = (files[readme].get("doc") or "").strip() if readme else ""
+    if doc and not doc.startswith("<"):   # an HTML banner line says nothing
+        out.append(f"README says: {doc}")
+    busiest = sorted((r for r in rels if files[r].get("defs")),
+                     key=lambda r: (-len(files[r]["defs"]), r))[:8]
+    if busiest:
+        out += ["", "Files with the most definitions or headings:"]
+        out += [f"  {r} ({len(files[r]['defs'])})" for r in busiest]
+    return "\n".join(out)
+
+# ---------------------------------------------------------------------------
 # presets
 # ---------------------------------------------------------------------------
 
@@ -699,11 +818,14 @@ def change_preset(store_dir, action, name, opts=None, version=""):
                 # A sequence number, not a clock reading: the clock can jump
                 # backward (time sync, DST), a counter cannot, so pruning by
                 # name always removes the oldest copies.
-                nums = [int(m.group(1)) for f in hist.glob("presets-*.json")
-                        if (m := re.fullmatch(r"presets-(\d{8})\.json", f.name))]
-                seq = max(nums, default=0) + 1
+                # Prune only names in this exact format, so files named any
+                # other way (such as 0.4.0's clock-based names) can never
+                # crowd out or outlast the new copies.
+                ours = sorted((int(m.group(1)), f) for f in hist.glob("presets-*.json")
+                              if (m := re.fullmatch(r"presets-(\d{8})\.json", f.name)))
+                seq = (ours[-1][0] if ours else 0) + 1
                 (hist / f"presets-{seq:08d}.json").write_bytes(path.read_bytes())
-                for old in sorted(hist.glob("presets-[0-9]*.json"))[:-KEEP_HISTORY]:
+                for _, old in ours[:max(0, len(ours) + 1 - KEEP_HISTORY)]:
                     old.unlink()
             tmp = path.with_suffix(".tmp")
             tmp.write_text(json.dumps({"schema": SCHEMA, "presets": presets}, indent=1),

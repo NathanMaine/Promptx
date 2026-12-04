@@ -228,6 +228,17 @@ class Presets(unittest.TestCase):
         roles = [json.loads(h.read_text())["presets"]["P"]["opts"]["role"] for h in hist]
         self.assertEqual(roles, [str(i) for i in range(4, S.KEEP_HISTORY + 4)])
 
+    def test_old_style_history_files_never_crowd_out_new_copies(self):
+        hist = self.dir / "presets-history"
+        hist.mkdir(parents=True)
+        for i in range(S.KEEP_HISTORY + 3):   # 0.4.0 clock-based names
+            (hist / f"presets-{1796000000000000000 + i:020d}.json").write_text("{}")
+        for i in range(S.KEEP_HISTORY + 2):
+            S.change_preset(self.dir, "save", "P", {"role": str(i)})
+        ours = sorted(f.name for f in hist.glob("presets-????????.json"))
+        self.assertEqual(len(ours), S.KEEP_HISTORY)
+        self.assertEqual(ours[-1], f"presets-{S.KEEP_HISTORY + 1:08d}.json")
+
     def test_preset_limit(self):
         with mock.patch.object(S, "MAX_PRESETS", 2):
             S.change_preset(self.dir, "save", "a", {})
@@ -240,10 +251,135 @@ class Presets(unittest.TestCase):
             self.assertEqual(S.normalize(p["opts"]), p["opts"])
 
 
+STAGES_TEXT = """Use: paste the stages in order, in one chat.
+
+### Stage 1: Create HTML
+Create index.html.
+Stop after this stage. Show the full file.
+Check: open it.
+
+### Stage 2: Add logic
+Current index.html: [paste]
+Add the loop.
+Check: blocks fall.
+
+## Stage 3: Polish
+Add colors.
+Check: colors show.
+
+STOP RULES
+WARNING: Do not delete files.
+NOTE: If output repeats, stop."""
+
+
+class StageSplit(unittest.TestCase):
+    def test_split_and_attach_rules(self):
+        p = S.split_stages(STAGES_TEXT, attach_rules=True)
+        self.assertEqual(p["intro"], "Use: paste the stages in order, in one chat.")
+        self.assertEqual([s["title"] for s in p["stages"]],
+                         ["Stage 1: Create HTML", "Stage 2: Add logic", "Stage 3: Polish"])
+        self.assertTrue(p["rules"].startswith("STOP RULES"))
+        for s in p["stages"]:
+            self.assertTrue(s["text"].endswith("NOTE: If output repeats, stop."))
+        self.assertNotIn("STOP RULES", S.split_stages(STAGES_TEXT)["stages"][0]["text"])
+
+    def test_without_rules_last_stage_runs_to_end(self):
+        t = STAGES_TEXT.split("STOP RULES")[0]
+        p = S.split_stages(t, attach_rules=True)
+        self.assertEqual(p["rules"], "")
+        self.assertFalse(p["rules_attached"])
+        self.assertTrue(p["stages"][-1]["text"].endswith("Check: colors show."))
+
+    def test_heading_inside_code_fence_is_not_a_stage(self):
+        t = ("### Stage 1: A\nWrite this:\n```md\n## Stage 2 example\n```\nCheck: ok\n\n"
+             "### Stage 2: B\nDo B.")
+        p = S.split_stages(t)
+        self.assertEqual(len(p["stages"]), 2)
+        self.assertIn("## Stage 2 example", p["stages"][0]["text"])
+        self.assertTrue(p["stages"][0]["text"].endswith("Check: ok"))
+
+    def test_rules_found_anywhere_and_end_at_next_heading(self):
+        before = "STOP RULES\nNOTE: stop on repeats.\n\n### Stage 1: A\nDo A.\n\n### Stage 2: B\nDo B."
+        p = S.split_stages(before, attach_rules=True)
+        self.assertEqual(p["intro"], "")
+        self.assertTrue(all(s["text"].endswith("NOTE: stop on repeats.") for s in p["stages"]))
+        after = ("### Stage 1: A\nDo A.\n\n### Stage 2: B\nDo B.\n\n## STOP RULES\nNOTE: x.\n\n"
+                 "## Notes\nSome notes.")
+        p = S.split_stages(after, attach_rules=True)
+        self.assertEqual(p["rules"], "## STOP RULES\nNOTE: x.")
+        self.assertNotIn("Some notes", p["stages"][0]["text"])
+
+    def test_ordinary_sentence_is_not_the_rules_section(self):
+        t = "### Stage 1: A\nStop rules apply to the next file too.\n\n### Stage 2: B\nDo B."
+        p = S.split_stages(t, attach_rules=True)
+        self.assertEqual(p["rules"], "")
+        self.assertIn("Stop rules apply", p["stages"][0]["text"])
+
+    def test_stop_rules_guaranteed_only_when_loop_guard_is_on(self):
+        on = S.normalize({"shape": "stages", "addons": ["loop_guard"]})
+        t, added = S.ensure_stop_rules("### Stage 1: A\nDo A.", on)
+        self.assertTrue(added)
+        self.assertTrue(t.endswith(S.STOP_RULES_BLOCK))
+        self.assertEqual(S.ensure_stop_rules(STAGES_TEXT, on), (STAGES_TEXT, False))
+        off = S.normalize({"shape": "stages"})
+        self.assertEqual(S.ensure_stop_rules("x", off), ("x", False))
+        fenced = "```\nSTOP RULES\n```"   # an example inside code is not the real section
+        self.assertTrue(S.ensure_stop_rules(fenced, on)[1])
+
+    def test_standard_stop_rules_pass_their_own_lint(self):
+        o = S.normalize({"shape": "stages", "plain": "strict"})
+        for line in S.STOP_RULES_BLOCK.splitlines()[1:]:
+            self.assertEqual(S.lint(line.split(":", 1)[1], o), [], line)
+
+    def test_fewer_than_two_stages_is_one_box(self):
+        self.assertIsNone(S.split_stages("### Stage 1: only\ndo it"))
+        self.assertIsNone(S.split_stages("no stages here"))
+        self.assertIsNone(S.split_stages(""))
+
+
+class ProjectMap(unittest.TestCase):
+    IDX = {"root": "/volume1/Projects/demo", "file_count": 4, "scanned_at": 0,
+           "files": {"README.md": {"doc": "A demo app."},
+                     "server.py": {"defs": ["def a()", "def b()", "def c()"]},
+                     "lib/util.py": {"defs": ["def u()"]},
+                     "static/app.js": {}}}
+
+    def test_summary(self):
+        t = S.map_summary(self.IDX)
+        self.assertIn("Project: /volume1/Projects/demo", t)
+        self.assertIn("Folders: (top level) (2), lib/ (1), static/ (1)", t)
+        self.assertIn(".py (2)", t)
+        self.assertIn("README says: A demo app.", t)
+        self.assertIn("server.py (3)", t)
+        self.assertIn("Likely entry points and config: README.md, server.py", t)
+        html = dict(self.IDX, files=dict(self.IDX["files"], **{"README.md": {"doc": "<div>"}}))
+        self.assertNotIn("README says", S.map_summary(html))
+
+    def test_malformed_pushed_index_does_not_crash(self):
+        bad = {"root": "x", "files": {"a.py": "oops", "b.py": {"defs": "nope", "doc": 3}, "c.md": None}}
+        t = S.map_summary(bad)
+        self.assertIn("Project: x", t)
+        self.assertIn(".py (2)", t)
+
+    def test_endpoint_function(self):
+        with tempfile.TemporaryDirectory() as d, mock.patch.object(server, "INDEX_DIR", pathlib.Path(d)):
+            self.assertIn("error", server.project_map("", "summary"))
+            self.assertIn("error", server.project_map(["x"], "summary"))
+            self.assertIn("not indexed", server.project_map("/nowhere", "full")["error"])
+            p = server.promptx_index.cache_path(self.IDX["root"], pathlib.Path(d))
+            p.parent.mkdir(parents=True, exist_ok=True)
+            p.write_text(json.dumps(self.IDX))
+            r = server.project_map(self.IDX["root"], "summary")
+            self.assertEqual((r["mode"], r["file_count"]), ("summary", 4))
+            r = server.project_map(self.IDX["root"], "full")
+            self.assertEqual(r["mode"], "full")
+            self.assertIn("lib/util.py", r["text"])
+
+
 class ExpandWiring(unittest.TestCase):
     """server.expand sends the composed prompt; no network."""
 
-    def run_expand(self, opts, model="__local_vllm__", content="ok", finish="stop", lint_into=None):
+    def run_expand(self, opts, model="__local_vllm__", content="ok", finish="stop", out=None):
         sent = {}
 
         class Resp:
@@ -263,7 +399,7 @@ class ExpandWiring(unittest.TestCase):
 
         with mock.patch("urllib.request.urlopen", fake), \
                 mock.patch.object(server, "deepseek_key", lambda: "k"):
-            text, err = server.expand("make tetris", model, "", opts, lint_into)
+            text, err = server.expand("make tetris", model, "", opts, out)
         self.assertIsNone(err)
         sent["_text"] = text
         return sent
@@ -288,11 +424,30 @@ class ExpandWiring(unittest.TestCase):
                          6000)
 
     def test_lint_covers_only_model_text(self):
-        found = []
+        info = {}
         sent = self.run_expand({"plain": "strict"}, content="It is easy.", finish="length",
-                               lint_into=found)
+                               out=info)
         self.assertIn("CUT OFF", sent["_text"])
-        self.assertEqual(found, S.lint("It is easy.", S.normalize({"plain": "strict"})))
+        self.assertEqual(info["lint"], S.lint("It is easy.", S.normalize({"plain": "strict"})))
+        self.assertIsNone(info["parts"])
+
+    def test_missing_rules_are_added_and_attached_to_every_stage(self):
+        info = {}
+        bare = STAGES_TEXT.split("STOP RULES")[0]
+        self.run_expand({"shape": "stages", "small_model": True, "addons": ["loop_guard"]},
+                        content=bare, out=info)
+        self.assertTrue(info["rules_added"])
+        self.assertTrue(all(st["text"].endswith(S.STOP_RULES_BLOCK) for st in info["parts"]["stages"]))
+
+    def test_stage_parts_with_rules_and_tail(self):
+        info = {}
+        self.run_expand({"shape": "stages", "small_model": True}, content=STAGES_TEXT,
+                        finish="length", out=info)
+        parts = info["parts"]
+        self.assertEqual([s["n"] for s in parts["stages"]], [1, 2, 3])
+        self.assertTrue(parts["rules_attached"])
+        self.assertIn("CUT OFF", parts["tail"])
+        self.assertNotIn("CUT OFF", parts["stages"][-1]["text"])
 
     def test_no_opts_matches_0_3_0_payload(self):
         sent = self.run_expand(None)
