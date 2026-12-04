@@ -71,8 +71,11 @@ Notable changes. Bug detail — symptom, diagnosis, fix — lives in
 
 ### Rollback
 Images are tagged by version, so rolling back is a tag swap: set
-`image: promptx:0.3.0` in `docker-compose.yml`, then `docker compose up -d`.
-0.3.0 ignores the new `opts` field and never reads `presets.json`, so the
+`image: promptx:0.3.0` in `docker-compose.yml`, then
+`docker compose up -d --no-build`. The `--no-build` matters: the compose file
+also has a `build:` section, so without it a missing `promptx:0.3.0` image
+would be rebuilt from the current (0.4.0) checkout and tagged 0.3.0. With it,
+a missing image fails loudly instead. 0.3.0 ignores the new `opts` field and never reads `presets.json`, so the
 saved presets stay on disk for a later re-upgrade.
 
 ## 0.3.0 — 2026-08-05
