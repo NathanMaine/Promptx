@@ -1,16 +1,16 @@
 # promptx
 
-**Turns a vague request into an explicit work order, so local coding models
-execute instead of guessing.**
+**Turns a vague request into an explicit prompt, so coding agents execute
+instead of guessing.**
 
 ```
 you:      "build out the gtm adapters package"
 
-promptx:  1. Create src/gtm_adapters/gtm_adapter.py — abstract base class
+promptx:  1. Create src/gtm_adapters/gtm_adapter.py: abstract base class
              GTMAdapter with method process_event(event: dict) -> dict
-          2. Create src/gtm_adapters/strategy_council.py — class
+          2. Create src/gtm_adapters/strategy_council.py: class
              StrategyCouncil, method evaluate(genome) -> float
-          3. Create src/gtm_adapters/strategy_genome.py — dataclass
+          3. Create src/gtm_adapters/strategy_genome.py: dataclass
              StrategyGenome with fields: id, traits, fitness
           4. ONLY THEN edit src/gtm_adapters/__init__.py to import them
           5. Verify: python -c "import src.gtm_adapters"
@@ -20,6 +20,19 @@ promptx:  1. Create src/gtm_adapters/gtm_adapter.py — abstract base class
 ```
 
 You paste the second thing into your coding agent instead of the first.
+
+promptx does two jobs:
+
+1. **Index a project.** It reads a folder's structure (file names, imports,
+   function signatures, docstrings, doc headings) and keeps a compact map, so
+   prompts can name files that actually exist.
+2. **Write the prompt.** A fast, cheap model rewrites your request into a
+   precise work order, or into another shape you pick: small chained stages
+   for a 2B local model, a requirements spec, a single-reply prompt, an image
+   prompt, or just your text with the grammar fixed.
+
+It runs as a command-line tool, a local browser page, and a hosted page for
+your whole network. Python standard library only.
 
 ---
 
@@ -32,55 +45,42 @@ that did not exist. The import failed. The model saw an error naming
 times** before it got killed.
 
 The model wasn't broken. It was **fixing the file the error named instead of
-creating the files that were missing** — a diagnostic step smaller models
+creating the files that were missing**, a diagnostic step smaller models
 frequently get wrong.
 
 The lesson generalizes: local models follow explicit instructions well and
 infer badly. Ambiguity is what makes them loop.
 
-So split the job. A cheap fast cloud model (~$0.10 per million tokens) converts
-your intent into a precise spec. Your local model — excellent at execution,
-weak at inference — runs it. Neither is good at both, and the pairing costs a
-fraction of a cent per request.
+So split the job. A cheap fast model (about $0.10 per million tokens, or free
+on your own GPU) converts your intent into a precise spec. Your coding model,
+good at execution and weak at inference, runs it.
 
 ---
 
 ## What's new
 
-### 0.3.0 — pick your local engine
+### 0.5.0: two jobs, two buttons
 
-The free, nothing-leaves-your-network path now has two lanes, side by side in
-the hosted picker — choose per request:
+The hosted page is now three numbered steps:
 
-- **Spark (local · vLLM)** — the quicker lane. Same hardware, faster
-  inference. One model is live at a time, so point
-  `PROMPTX_SPARK_VLLM_MODEL` at whatever's loaded and go.
-- **Spark (local · Ollama)** — the always-loaded lane. Works even when vLLM
-  is serving something else or is down.
-- Either slot takes any OpenAI-compatible endpoint — Ollama, vLLM, LM
-  Studio — via env vars. Your hardware, your call.
+- **1 Project**: pick a folder and press **Scan folder** (or **Rescan
+  folder**). **View project map** shows a **Summary** (folders, file types,
+  entry points, busiest files) or the **Full map** the expander reads, each
+  with a copy button.
+- **2 Request**: your text, the output style, and **Expand prompt**. A
+  "Using project" chip shows which folder the prompt will use.
+- **3 Result**: chained-stage output is split into **one box per stage**,
+  in paste order, each with a copy button that appears on hover, a "done"
+  tick, and **Copy all stages**. For small models, the stop rules are
+  attached to every stage.
 
-### 0.2.0 — built for the big repos
+### 0.4.0: output styles
 
-The tool that started with a 400-file ceiling and one cheap model grew teeth:
+The hosted page gained output styles, a live guide that explains each
+combination, a vague-word lint, and presets saved on the server. Details in
+[Output styles](#output-styles-hosted-page) below.
 
-- **Huge projects are in scope now.** `--scan` indexes **2,000 files by
-  default** — five times the old cap — and renders ~60K tokens of structure.
-  Both limits are env overrides (`PROMPTX_MAX_FILES`,
-  `PROMPTX_MAX_RENDER_CHARS`) for when your monorepo laughs at 2,000. Even
-  without scanning, the expander now sees **600 paths instead of 120**.
-- **Two heavyweights joined the cheap fleet.** `qwen/qwen3.8-max` — flagship
-  Qwen with a 1M context window, for maps so big the flash tier loses the
-  plot. And `deepseek-v4-flash`, billed direct by DeepSeek: 284B MoE, 1M
-  context, $0.14/M, with its own key and a thinking-sized token budget.
-- **You can see what's running.** Every surface carries the version:
-  `promptx --version`, both web UI footers, the server's startup log, and
-  `GET /api/version`. No more wondering which copy the NAS is actually
-  serving.
-- **Docker deployment where the image IS the version.** Tagged per release,
-  hardened by default: read-only rootfs, read-only project mounts,
-  no-new-privileges, keys never touching the filesystem. Update or roll back
-  with one `docker compose up -d`.
+Full history in [CHANGELOG.md](CHANGELOG.md).
 
 ---
 
@@ -98,14 +98,23 @@ your `PATH`.
 **API key.** promptx reads `OPENROUTER_API_KEY` from the environment, and falls
 back to OpenCode's auth store at `~/.local/share/opencode/auth.json` if you
 already use OpenRouter there. Copy `.env.example` to `.env` if you'd rather set
-it explicitly. Get a key at [openrouter.ai](https://openrouter.ai).
+it explicitly. Get a key at [openrouter.ai](https://openrouter.ai). The local
+options need no key.
 
-No dependencies — Python 3.9+ standard library only, on purpose. It should run
+No dependencies: Python 3.9+ standard library only, on purpose. It should run
 on a NAS with no pip.
 
 ---
 
-## Use it
+## Three ways to run it
+
+| | Command line | Local page | Hosted page |
+|---|---|---|---|
+| Start | `promptx ...` | `promptx-web` (http://localhost:7331) | `server.py` on a NAS or server, usually via Docker |
+| Who uses it | you, in a terminal | you, on this machine | anyone on your network |
+| Project index | `--scan`, `--push` | file names, or an index built by `--scan` | scan, push, map viewer |
+| Output styles, guide, lint, presets | no | no | **yes** |
+| Snapshot and check | `--snap`, `--check` | no | no |
 
 ### Command line
 
@@ -125,44 +134,97 @@ promptx -c . --check                                      # verify what the agen
 tree along with your request, so the expander names paths that actually exist
 instead of inventing plausible ones. Without it you get confident fiction.
 
-### Browser
+### Local page
 
 ```bash
 promptx-web          # opens http://localhost:7331
 ```
 
-A textarea, a project-folder field it remembers between sessions, a model
-picker with descriptions of what each one is good at, and the result with a
-Copy button and a Try again button. It keeps your recent expansions so you can
-compare two phrasings side by side.
+A request box, a remembered project folder, a model picker with notes on what
+each model is good at, and your recent expansions.
 
-### Hosted, so it's on every device
+### Hosted page
 
 Run `server.py` on a NAS or any always-on box and it's a bookmark from your
-phone, your laptop, anywhere on the LAN. The hosted picker also carries two
-free local engines — vLLM (quicker) and Ollama (always loaded) — so anyone on
-your network can expand against your own GPU at zero cost. See
-[docs/deployment.md](docs/deployment.md) — it covers the recommended Docker
-deployment (the image carries the version; updates and rollbacks are one
-`docker compose up -d`), plus a systemd unit, because `nohup` does not
-survive a reboot and you will forget that it was running under `nohup`.
+phone, your laptop, anywhere on the LAN. Besides the cloud models, the picker
+offers two free local engines on your own hardware: a vLLM slot (quicker, one
+model loaded at a time) and an Ollama slot (always loaded). Either slot takes
+any OpenAI-compatible endpoint through environment variables.
+
+[docs/deployment.md](docs/deployment.md) covers the Docker deployment (the
+image tag is the version, so update and rollback are a tag change) and a
+systemd unit, because `nohup` does not survive a reboot.
 
 ---
 
-## Give it real context: `--scan`
+## Output styles (hosted page)
 
-By default promptx sees **file names only**. That is enough to build things, but
-a good model will correctly *refuse* anything that depends on what the code
+Pick a **shape** (one), any **add-ons**, a **language** level and a
+**format**. A panel called **What this combination does** explains, as you
+click, what the combination will produce and warns about combinations that
+fight each other or overload a small model. **Show the instructions sent to
+the model** displays the exact system prompt and message.
+
+**Shapes**
+
+| Shape | You get |
+|---|---|
+| Work order | Files to create or change, the order of steps, a verification section that demands raw output, and a Do NOT list. The default, and identical to 0.3.0 when nothing else is selected. |
+| Chained stages | 3 to 6 separate prompts, each making one file or one edit and ending with a "Check:" line. The **small model** switch keeps each stage under 120 words for ~2B models. |
+| Single reply | One self-contained prompt that a chat model answers in one reply, with no tools. |
+| Requirements spec | Numbered "shall" requirements, each with an acceptance check. Numbers the model cannot infer appear as `[TBD: question]`. |
+| Fix my writing | Your text with spelling and grammar fixed. Nothing added. |
+| Image prompt | Labeled lines for an image generator: subject, composition, lighting, camera or medium, style, palette, text, aspect ratio, negative prompt. |
+
+**Add-ons**: Verify first (answer, then error-finding questions, then a
+revision), Reason step by step, Plan then wait, Test first, Loop guard (stop
+rules: no stray deletes, stop after 3 failures, a step budget, stop on
+repetition), Ask before guessing, Self-review, Alternative approaches,
+Fact-check list. Add-ons that cannot apply to the chosen shape are disabled.
+
+**Language**: Off, Pragmatic or Strict plain technical English, following
+ASD-STE100-style rules (short sentences, active voice, condition first, one
+word per meaning). It is "STE-style": promptx applies the writing rules, not
+the official STE dictionary.
+
+**Format**: Markdown, XML tags (works well with Claude), or plain text.
+
+**More**: Role, Audience / background, Exclude, Examples, and What went wrong
+last time. These go into your message, never into the system prompt.
+
+**Guarantees in code, not by sampling.** If Loop guard is on and the model
+leaves the stop rules out, promptx adds the standard ones and says so. For an
+indexed folder, a Work order always ends with a verification section.
+
+**Vague-word lint.** Deterministic, no model call. Chips under your request
+flag words that hide the real ask ("fast", "simple", "easy"), and chips under
+the result flag weak wording in the output. Word lists come from NASA Goddard's
+requirements-writing study (weak phrases such as "as appropriate" and "be able
+to"; vague amounts such as "large" and "many"), STE-style checks (long
+sentences, possible passive voice, condition after the command, synonym drift),
+and promptx's own list of vague prompt words, which you can switch off. Each
+chip names its source.
+
+**Presets.** Five built in (MiniCPM coder, Claude build, Fix my writing,
+Requirements, Image prompt), plus your own, saved on the server. Every save or
+delete keeps a copy of the previous preset file (the last 20).
+
+---
+
+## Project index: `--scan`
+
+By default promptx sees **file names only**. That is enough to build things,
+but a good model will correctly *refuse* anything that depends on what the code
 actually says:
 
 > *"I cannot write this work order. 'Update all documentation' requires me to
 > read the actual content of existing docs and code to know what is outdated. I
-> cannot see file contents — only names."*
+> cannot see file contents, only names."*
 
 That refusal is right, and `--scan` fixes it:
 
 ```bash
-promptx -c . --scan          # build the map (incremental — only changed files)
+promptx -c . --scan          # build the map (incremental: only changed files)
 promptx -c . "update all documentation for this project"
 ```
 
@@ -170,42 +232,46 @@ Now the same request produces a file-by-file work order that names real
 functions and real gaps.
 
 **It sends structure, not source.** Per file: imports, class and function
-signatures, and docstrings. Per document: the heading outline. That is ~50
-tokens per file instead of ~4,000, so a whole project fits in a few thousand
-tokens. Full contents would blow past any context window and cost real money on
-every call.
+signatures, and docstrings. Per document: the heading outline. That is about
+50 tokens per file instead of about 4,000, so a whole project fits in a few
+thousand tokens.
 
-Since 0.2.0 the map holds **2,000 files by default** and renders up to ~60K
-tokens — big enough for most real codebases out of the box. Bigger still is
-one export away — `PROMPTX_MAX_FILES=5000 PROMPTX_MAX_RENDER_CHARS=500000
-promptx -c . --scan` — paired with a 1M-context expander like `qwen3.8-max`,
-which exists precisely for the result.
+The map holds **2,000 files by default** and renders up to about 60K tokens.
+For bigger projects, raise both limits (`PROMPTX_MAX_FILES=5000
+PROMPTX_MAX_RENDER_CHARS=500000 promptx -c . --scan`) and pair the result with
+a 1M-context expander such as `qwen3.8-max`.
 
 The map is cached as JSON under `~/.promptx/index/`. Re-running `--scan` after
-editing two files re-reads two files — everything else is matched by size and
-mtime and reused.
+editing two files re-reads two files; everything else is matched by size and
+modification time and reused.
 
 ```bash
 promptx --folders            # what's indexed, how many files, how long ago
 promptx -c . --scan --push   # also upload the map to the hosted instance
 ```
 
+**On the hosted page**, step 1 does the same: **Scan folder** for folders the
+server can see, or **Pick folder on this computer** to scan a folder in your
+browser and upload only the map. **View project map** shows what was indexed.
+
 ### `--push`, for projects that live on your laptop
 
 The hosted copy on a NAS cannot see `/Users/you/myproject`. `--push` scans
-locally — where the files are — and uploads **only the map**. The hosted UI then
-lists that folder and can expand against it from any device, including ones that
-have no access to those files at all.
+locally, where the files are, and uploads **only the map**. The hosted page
+then lists that folder and can expand against it from any device, including
+ones that have no access to those files at all.
 
-What travels: signatures, docstrings, headings, and config *key names*. Not file
-bodies, and not config values.
+What travels: signatures, docstrings, headings, and config *key names*. Not
+file bodies, and not config values.
 
-## Don't trust the agent's report — check it
+---
 
-An agent once told me *"All 6 tests pass"* after running one file with 2 tests
-in it. Another claimed 19/21 for a 23-test suite and listed a file it never
-edited. The fix is not a sterner prompt — a claim cannot be verified by asking
-the claimant more firmly.
+## Don't trust the agent's report: check it
+
+An agent once said *"All 6 tests pass"* after running one file with 2 tests in
+it. Another claimed 19/21 for a 23-test suite and listed a file it never
+edited. A sterner prompt does not fix that: a claim cannot be verified by
+asking the claimant more firmly.
 
 `--snap` records the state of your project (content hashes, plus the current
 test result) together with the work order. `--check` looks again afterwards:
@@ -225,29 +291,30 @@ TESTS  (run here, not reported by the agent)
 FAIL: 1 specified path(s) never changed; 1 unspecified change(s)
 ```
 
-The tests are run by promptx, on your machine — the agent's pasted output is
+promptx runs the tests itself, on your machine; the agent's pasted output is
 never consulted. Exit code 1 on any mismatch, so it composes:
 `promptx -c . --check && git commit -am "done"`.
 
+---
+
 ## When to use it, and when not to
 
-**Use it for BUILD tasks.** Creating files, adding features, refactoring —
+**Use it for build tasks.** Creating files, adding features, refactoring:
 anywhere the agent needs a precise target. This is where the loops happen and
 where the payoff is.
 
-**For INVESTIGATE tasks — audits, code review, "what does this module actually
-do" — run `--scan` first.** Without an index promptx sees only file names and
-will correctly refuse; there is nothing there to reason from. With one it
-becomes a good *planner*. Asked to audit this project for security problems it
-named `safe_root()` (path traversal), `store_index()` (what it accepts and
-writes), and `scan()` (symlink handling) — the right functions out of the
-codebase, with what to check in each.
+**For investigate tasks (audits, code review, "what does this module actually
+do"), index the folder first.** Without an index promptx sees only file names
+and will correctly refuse. With one it becomes a good *planner*: asked to audit
+this project for security problems, it named `safe_root()` (path traversal),
+`store_index()` (what it accepts and writes) and `scan()` (symlink handling),
+with what to check in each. It still will not tell you whether `safe_root()`
+has a bug; that needs the function body, so it tells the agent to read that
+file rather than inventing a finding.
 
-What it still will not do is tell you whether `safe_root()` actually has a bug.
-That needs the function body, which the map does not carry, so it instructs the
-agent to read that specific file rather than inventing a finding. Investigation
-gets a focused plan, not an answer — the right division of labour, since your
-coding agent can open the files and promptx cannot.
+**For small local models, use Chained stages with the small model switch.**
+One file per stage, a check you can do by hand, and the stop rules in every
+stage.
 
 **Skip it when you're already specific.** "Fix the typo on line 42 of
 `utils.py`" does not need expanding, and promptx will pad it if you insist.
@@ -256,25 +323,26 @@ coding agent can open the files and promptx cannot.
 
 ## Which model to use
 
-Default is `google/gemini-2.5-flash-lite` — about $0.10 per million input
+The model you pick in promptx is the **expander**: it rewrites your request.
+It is not the model you paste the result into.
+
+The default is `google/gemini-2.5-flash-lite`: about $0.10 per million input
 tokens, fast, and it never leaks reasoning traces into the output.
 
 | Model | Cost | What it's good for |
 |---|---|---|
 | `google/gemini-2.5-flash-lite` | $0.10/M | The default. Balanced and clean. |
-| `qwen/qwen3.7-flash` | $0.03/M | Cheapest paid option, 1M context — good for very large project trees. |
-| `qwen/qwen3.8-max` | $2/M in · $6/M out | Flagship Qwen, 1M context — for huge scanned maps where the cheap tier drops structure. |
-| `deepseek-v4-flash` | $0.14/M in · $0.28/M out | DeepSeek direct (hosted picker): 1M-context reasoning model with its own key and a bigger token budget. |
+| `qwen/qwen3.7-flash` | $0.03/M | Cheapest paid option, 1M context: good for very large project trees. |
+| `qwen/qwen3.8-max` | $2/M in, $6/M out | Flagship Qwen, 1M context: for huge scanned maps where the cheap tier drops structure. |
+| `deepseek-v4-flash` | $0.14/M in, $0.28/M out | DeepSeek direct (hosted page): 1M-context reasoning model with its own key and a bigger token budget. |
 | `meta-llama/llama-3.1-8b-instruct` | $0.05/M | Rigid and literal. Use when you already know exactly what you want. |
 | `inclusionai/ling-3.0-flash:free` | free | Rate limited, but fine for occasional use. |
 | `anthropic/claude-haiku-4.5` | ~$1/M | Catches the things you did *not* say. Worth the money on a gnarly refactor. |
-| `--local` | free | Your own GPU — private and free. The hosted picker splits this into two engines: vLLM (quicker) and Ollama (always loaded). Verbose, `<think>` traces get stripped. |
+| `--local` / local engines | free | Your own GPU, private and free. The hosted page splits this into a vLLM slot and an Ollama slot. `<think>` traces are stripped. |
 
-**Avoid reasoning models.** This is one-shot rewriting, not a problem to solve.
-Reasoning models burn tokens thinking about it and leak traces into the output.
-Cheap and literal wins. (One sanctioned exception — `deepseek-v4-flash`, cheap
-enough and carrying a 1M window — earns a bigger budget instead. The reasoning
-behind that exception lives in the longer comparison.)
+**Prefer non-reasoning models.** This is one-shot rewriting, not a problem to
+solve. Reasoning models burn tokens thinking about it and leak traces into the
+output. The one exception, `deepseek-v4-flash`, gets a bigger budget instead.
 
 Longer comparison in [docs/models.md](docs/models.md).
 
@@ -287,9 +355,10 @@ Asked to "review the platform end to end and make sure there is 100% coverage,"
 it picked *test* coverage and produced a spec for writing a test file. That's a
 defensible reading. It may not have been the intended one.
 
-That is exactly what the Try again button is for. Reword, re-expand, and only
-then paste. A bad spec you catch in ten seconds beats a wrong implementation
-you catch in an hour.
+When a request has more than one reasonable reading, the output starts with a
+`READ AS:` line naming the one it chose, so a wrong guess costs you a second.
+Reword and press **Try again** before pasting. A bad spec you catch in ten
+seconds beats a wrong implementation you catch in an hour.
 
 ---
 
@@ -297,35 +366,38 @@ you catch in an hour.
 
 | Path | What it is |
 |---|---|
-| [main.py](main.py) | The CLI. Installed as `promptx`. |
-| [web.py](web.py) | Local browser UI. Installed as `promptx-web`. |
-| [server.py](server.py) | The hosted version — multi-user, model descriptions, history. |
-| [Dockerfile](Dockerfile) + [docker-compose.yml](docker-compose.yml) | The hosted deployment, containerized — the image tag carries the version. |
-| [promptx_index.py](promptx_index.py) | The structural indexer behind `--scan`. |
-| [promptx_version.py](promptx_version.py) + [VERSION](VERSION) | Which release this is — shown by `--version`, in the UI footers, and at `GET /api/version`. |
+| [main.py](main.py) | The command-line tool. Installed as `promptx`. |
+| [web.py](web.py) | Local browser page. Installed as `promptx-web`. |
+| [server.py](server.py) | The hosted page: three steps, model descriptions, history, and the JSON API. |
+| [promptx_styles.py](promptx_styles.py) | Output styles, the combination guide, the vague-word lint, stage splitting, the map summary, and presets. |
+| [promptx_index.py](promptx_index.py) | The structural indexer behind `--scan` and the map. |
+| [promptx_version.py](promptx_version.py) + [VERSION](VERSION) | Which release this is: shown by `--version`, in the page footers, and at `GET /api/version`. |
+| [tests/](tests/) | Standard-library unit tests: `python3 -m unittest discover -s tests`. |
+| [Dockerfile](Dockerfile) + [docker-compose.yml](docker-compose.yml) | The hosted deployment; the image tag carries the version. |
 | [install.sh](install.sh) | Installer. |
-| [systemd/promptx.service](systemd/promptx.service) | Keeps `server.py` alive across reboots. |
+| [systemd/promptx.service](systemd/promptx.service) | Keeps `server.py` alive across reboots without Docker. |
 | [scripts/add-promptx-tile.sh](scripts/add-promptx-tile.sh) | Adds a promptx tile to a containerized nginx dashboard. |
 | [docs/](docs/) | Full reference, model notes, deployment, prompt design. |
 
 ## Docs
 
-- [docs/documentation.md](docs/documentation.md) — complete reference: every flag, every env var, the HTTP API
-- [docs/models.md](docs/models.md) — picking an expander model, and why reasoning models are wrong here
-- [docs/deployment.md](docs/deployment.md) — hosting it on a NAS or server: Docker (recommended), systemd, and pointing the local options at your own hardware
-- [docs/prompt-design.md](docs/prompt-design.md) — why the system prompt says what it says, and what happened when it didn't
-- [docs/FIELD-NOTES.md](docs/FIELD-NOTES.md) — running log of bugs found in real use, what fixed them, and what is still open
+- [docs/documentation.md](docs/documentation.md): complete reference, with every flag, every environment variable, and the HTTP API
+- [docs/models.md](docs/models.md): picking an expander model, and why reasoning models are a poor fit here
+- [docs/deployment.md](docs/deployment.md): hosting it on a NAS or server with Docker (recommended) or systemd, and pointing the local options at your own hardware
+- [docs/prompt-design.md](docs/prompt-design.md): why the system prompt says what it says, and what happened when it didn't
+- [docs/FIELD-NOTES.md](docs/FIELD-NOTES.md): running log of bugs found in real use, what fixed them, and what is still open
+- [CHANGELOG.md](CHANGELOG.md): every release, with rollback notes
 
 ## License
 
-MIT — see [LICENSE](LICENSE).
+MIT. See [LICENSE](LICENSE).
 
 ## Found a bug?
 
-Open an issue — the [bug template](.github/ISSUE_TEMPLATE/bug_report.md) asks
-for the two things that matter most: the work order verbatim, and whether the
+Open an issue. The [bug template](.github/ISSUE_TEMPLATE/bug_report.md) asks
+for the two things that matter most: the output verbatim, and whether the
 folder was indexed.
 
-[docs/FIELD-NOTES.md](docs/FIELD-NOTES.md) lists every bug found so far with its
-diagnosis, plus the problems still open. Worth a look before filing — and the
-open ones are the best place to contribute.
+[docs/FIELD-NOTES.md](docs/FIELD-NOTES.md) lists every bug found so far with
+its diagnosis, plus the problems still open. Worth a look before filing, and
+the open ones are the best place to contribute.
