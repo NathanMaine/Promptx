@@ -50,6 +50,7 @@ The settings that matter:
 | `PROMPTX_LOCAL_LABEL` | What the picker calls your own machine, e.g. `GPU box`. Blank: "Local model". |
 | `PROMPTX_SPARK_URL`, `PROMPTX_SPARK_MODEL` | Optional local Ollama server and the model it has loaded. |
 | `PROMPTX_SPARK_VLLM_URL`, `PROMPTX_SPARK_VLLM_MODEL` | Optional local vLLM server and the model it has loaded. |
+| `PROMPTX_LOCAL_THINKING` | Optional `on` or `off` for the local slots' thinking (sends `chat_template_kwargs.enable_thinking`). Unset: the model decides. |
 | `PROMPTX_HOME_URL` | Optional link back to your dashboard, shown at the top of the page. |
 | `PROMPTX_MODELS_FILE` | Optional JSON file that replaces the picker's model list. |
 
@@ -97,7 +98,7 @@ makes the container exit and restart over and over.
 
 ## 3. Run it with Docker (recommended)
 
-The code is baked into an image tagged with the version (`promptx:0.8.0`), so
+The code is baked into an image tagged with the version (`promptx:0.8.1`), so
 update and rollback are a tag change, never hand-copied files. Keys enter via
 `env_file`, the index persists in `./.index`, and project folders are mounted
 **read-only**.
@@ -106,7 +107,7 @@ update and rollback are a tag change, never hand-copied files. Keys enter via
 cd /srv/promptx
 mkdir -p .index && sudo chown 1000:1000 .index   # use your PROMPTX_UID:PROMPTX_GID
 docker compose up -d --build
-curl -s localhost:7331/api/version    # {"version": "0.8.0", ...}
+curl -s localhost:7331/api/version    # {"version": "0.8.1", ...}
 ```
 
 Create `.index` before the first start, owned by the user in `PROMPTX_UID` /

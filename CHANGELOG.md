@@ -3,6 +3,17 @@
 Notable changes. Bug detail — symptom, diagnosis, fix — lives in
 [docs/FIELD-NOTES.md](docs/FIELD-NOTES.md); this is the summary.
 
+## 0.8.1 - 2026-12-04
+
+### Added
+- `PROMPTX_LOCAL_THINKING` (`on`, `off`, or unset) for the two local model
+  slots on the hosted page. `on`/`off` sends
+  `chat_template_kwargs.enable_thinking`; unset sends nothing, as before.
+  Measured on Qwen4-35B-A3B (vLLM, one GB10 box), which thinks by default:
+  thinking off cut a work order from 17.0 s to 6.2 s and chained stages from
+  52.9 s to 15.8 s, where thinking had used 2,129 of the 4,000-token budget.
+  An invalid value stops the server at startup with a plain message.
+
 ## 0.8.0 - 2026-12-04
 
 A new output shape: **4-gate build**, after Dex Horthy's (HumanLayer)

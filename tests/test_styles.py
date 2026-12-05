@@ -441,6 +441,22 @@ class ExpandWiring(unittest.TestCase):
         self.assertEqual(self.run_expand({"shape": "single"}, model="deepseek-v4-flash")["max_tokens"],
                          6000)
 
+    def test_local_thinking_setting(self):
+        """Unset sends nothing; off/on reach local slots only; bad values stop startup."""
+        self.assertIsNone(server._thinking(None))
+        self.assertIsNone(server._thinking("  "))
+        self.assertIs(server._thinking("OFF"), False)
+        self.assertIs(server._thinking("on"), True)
+        with self.assertRaises(SystemExit):
+            server._thinking("maybe")
+        self.assertNotIn("chat_template_kwargs", self.run_expand(None))
+        with mock.patch.object(server, "LOCAL_THINKING", False):
+            self.assertEqual(self.run_expand(None)["chat_template_kwargs"], {"enable_thinking": False})
+            self.assertNotIn("chat_template_kwargs",
+                             self.run_expand(None, model="deepseek-v4-flash"))
+        with mock.patch.object(server, "LOCAL_THINKING", True):
+            self.assertEqual(self.run_expand(None)["chat_template_kwargs"], {"enable_thinking": True})
+
     def test_four_gate_process_added_in_code(self):
         """The model writes the header; the fixed process is appended in code,
         with the model's slug, before any STOP RULES."""

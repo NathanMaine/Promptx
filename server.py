@@ -51,6 +51,24 @@ SPARK_VLLM_MODEL = os.getenv("PROMPTX_SPARK_VLLM_MODEL", "")
 LOCAL_LABEL = os.getenv("PROMPTX_LOCAL_LABEL", "").strip()
 
 
+def _thinking(value):
+    """PROMPTX_LOCAL_THINKING: unset sends nothing and the model's chat template
+    decides; on/off sends chat_template_kwargs.enable_thinking. Qwen4 thinks by
+    default, which made expansions about 3x slower and used up to half the
+    output budget on reasoning the user never sees."""
+    v = (value or "").strip().lower()
+    if not v:
+        return None
+    if v in ("on", "true", "1", "yes"):
+        return True
+    if v in ("off", "false", "0", "no"):
+        return False
+    raise SystemExit(f"promptx: PROMPTX_LOCAL_THINKING={value!r} must be on or off (or unset).")
+
+
+LOCAL_THINKING = _thinking(os.getenv("PROMPTX_LOCAL_THINKING"))
+
+
 def _local_label(engine):
     """"GPU box (local · vLLM)" with a label set, "Local model · vLLM" without."""
     return f"{LOCAL_LABEL} (local · {engine})" if LOCAL_LABEL else f"Local model · {engine}"
@@ -350,6 +368,8 @@ def expand(request, model, ctx_dir, opts=None, out=None):
                             {"role": "user", "content": user}],
                "temperature": 0.3,
                "max_tokens": max(6000 if deepseek else 2400, promptx_styles.token_budget(o))}
+    if local and LOCAL_THINKING is not None:
+        payload["chat_template_kwargs"] = {"enable_thinking": LOCAL_THINKING}
     headers = {"Content-Type": "application/json"}
     url = (SPARK_VLLM_URL if vllm else SPARK_URL) if local else (DEEPSEEK_URL if deepseek else OPENROUTER_URL)
     if local and not payload["model"]:
