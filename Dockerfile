@@ -1,6 +1,6 @@
 # promptx hosted server, containerized.
 #
-# Stdlib-only app, so the image is just Python plus four files — nothing to
+# Stdlib-only app, so the image is just Python plus four files, nothing to
 # compile, nothing to pip install. That is deliberate: a NAS you do not
 # control is still good enough, and the image cannot drift from the repo.
 #
@@ -33,6 +33,6 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 USER promptx
 EXPOSE 7331
 
-# /api/version has existed since 0.2.0 — it is both the health probe and the
+# /api/version has existed since 0.2.0; it is both the health probe and the
 # "what is actually running" answer.
 CMD ["python3", "server.py", "--port", "7331", "--host", "0.0.0.0"]

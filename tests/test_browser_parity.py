@@ -345,7 +345,7 @@ class StoreIndex(unittest.TestCase):
         self.assertEqual(r["exact"], 4)   # a.py, B.PY, deep.py, hex.py
         got = self._stored("/r")
         self.assertFalse(any(isinstance(e, dict) and "skel" in e for e in got.values()))
-        self.assertEqual(got["a.py"]["defs"], ["def f(a)  \u2014 Doc."])
+        self.assertEqual(got["a.py"]["defs"], ["def f(a)  # Doc."])
         self.assertEqual(got["B.PY"]["defs"], ["def g(x)"])
         self.assertEqual(got["broken.py"]["defs"], ["def f(a=1)"])   # regex outline kept
         self.assertTrue(got["deep.py"]["defs"][0].startswith("sys.path.insert(?)"))

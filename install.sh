@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Installs promptx and promptx-web into ~/bin.
 #
-# No dependencies to install — promptx is standard library only. This just
+# No dependencies to install: promptx is standard library only. This just
 # copies two files and makes sure ~/bin is on your PATH.
 
 set -euo pipefail
@@ -25,14 +25,14 @@ echo "==> installing to $DEST"
 mkdir -p "$DEST"
 install -m 755 "$SRC/main.py" "$DEST/promptx"
 install -m 755 "$SRC/web.py"  "$DEST/promptx-web"
-# Imported by both. Must sit next to them — Python looks in the script's own
+# Imported by both. Must sit next to them: Python looks in the script's own
 # directory first, which is how the CLI finds it without a package install.
 install -m 644 "$SRC/promptx_index.py" "$DEST/promptx_index.py"
 install -m 644 "$SRC/promptx_version.py" "$DEST/promptx_version.py"
 install -m 644 "$SRC/VERSION" "$DEST/VERSION"
 echo "    promptx"
 echo "    promptx-web"
-echo "    promptx_index.py  (structural indexing — enables --scan)"
+echo "    promptx_index.py  (structural indexing, enables --scan)"
 echo "    promptx_version.py + VERSION  (so you can see what is running)"
 
 # ~/bin on PATH?
@@ -66,7 +66,7 @@ if [ -n "${OPENROUTER_API_KEY:-}" ]; then
     echo "    found OPENROUTER_API_KEY in the environment"
 elif [ -f "$HOME/.local/share/opencode/auth.json" ] \
      && grep -q openrouter "$HOME/.local/share/opencode/auth.json" 2>/dev/null; then
-    echo "    found an OpenRouter key in OpenCode's auth store — promptx will use it"
+    echo "    found an OpenRouter key in OpenCode's auth store; promptx will use it"
 else
     echo "    none found. Either:"
     echo "      export OPENROUTER_API_KEY=sk-or-v1-...   (get one at openrouter.ai/keys)"

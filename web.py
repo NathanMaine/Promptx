@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""promptx-web — browser UI for turning vague requests into explicit work orders.
+"""promptx-web: browser UI for turning vague requests into explicit work orders.
 
     promptx-web                     # serve on :7331 and open a browser
     promptx-web --port 8899
@@ -39,12 +39,12 @@ except ImportError:
     VERSION = "unknown"
 
 MODELS = [
-    ("google/gemini-2.5-flash-lite", "Gemini Flash Lite — fast, cheap (default)"),
-    ("qwen/qwen3.7-flash", "Qwen3.7 Flash — cheapest"),
-    ("qwen/qwen3.8-max", "Qwen3.8 Max — flagship, 1M context"),
-    ("meta-llama/llama-3.1-8b-instruct", "Llama 3.1 8B — small, literal"),
-    ("inclusionai/ling-3.0-flash:free", "Ling 3.0 Flash — free tier"),
-    ("anthropic/claude-haiku-4.5", "Claude Haiku — best instructions"),
+    ("google/gemini-2.5-flash-lite", "Gemini Flash Lite: fast, cheap (default)"),
+    ("qwen/qwen3.7-flash", "Qwen3.7 Flash: cheapest"),
+    ("qwen/qwen3.8-max", "Qwen3.8 Max: flagship, 1M context"),
+    ("meta-llama/llama-3.1-8b-instruct", "Llama 3.1 8B: small, literal"),
+    ("inclusionai/ling-3.0-flash:free", "Ling 3.0 Flash: free tier"),
+    ("anthropic/claude-haiku-4.5", "Claude Haiku: best instructions"),
     ("__local__", "Local model server: free, slower, verbose"),
 ]
 
@@ -64,17 +64,17 @@ import-error loops.
 3. State the order of operations. Create dependencies BEFORE the files that \
 import them.
 4. End with a VERIFICATION section the agent cannot fake:
-   - Give exact commands. Prefer `python3` over `python` — `python` is often absent.
+   - Give exact commands. Prefer `python3` over `python`; `python` is often absent.
    - Run the WHOLE suite, never a single test file.
-   - Demand the raw output pasted VERBATIM — not summarized, not counted by hand.
+   - Demand the raw output pasted VERBATIM, not summarized, not counted by hand.
    - Include a command that proves which files changed (e.g. `git diff --stat`).
    - State: report numbers exactly as printed, including failures. Do not round,
      total, or characterize them. If something fails, say so and stop.
    - For build tasks: include a NEW or EXTENDED test that FAILS before the
      change and PASSES after it. A suite that is green both before and after
-     proves nothing about the work — it only proves nothing broke.
+     proves nothing about the work; it only proves nothing broke.
 5. Add a short "Do NOT" section naming the likeliest wrong turn for this task.
-5b. If the request admits more than one reasonable reading (e.g. "coverage" could mean test coverage or feature coverage), the FIRST line of your output must be:  READ AS: <the reading you chose>  — one line, so a wrong choice is caught in one second instead of after an hour of correct work on the wrong goal. If only one reading is sensible, omit the line entirely; do not use it to restate obvious requests.
+5b. If the request admits more than one reasonable reading (e.g. "coverage" could mean test coverage or feature coverage), the FIRST line of your output must be:  READ AS: <the reading you chose>  (one line), so a wrong choice is caught in one second instead of after an hour of correct work on the wrong goal. If only one reading is sensible, omit the line entirely; do not use it to restate obvious requests.
 6. Under 250 words. Dense and specific, not padded.
 7. Output ONLY the work order. No preamble, no reasoning, no commentary about \
 what you did. Begin directly with the first step (or the READ AS line when present).
@@ -86,7 +86,7 @@ report what it actually finds.
 
 If the request is already specific, tighten it rather than inflating it."""
 
-# Replaces the names-only clause rather than appending to it — the two would
+# Replaces the names-only clause rather than appending to it; the two would
 # contradict each other, and a model told both things at once will hedge.
 SYSTEM_DEEP = SYSTEM.replace(
     """IMPORTANT: You can see file NAMES but not file CONTENTS. If the task requires \
@@ -102,7 +102,7 @@ You do NOT have the full source. So:
 between docs and code, and what a change must touch.
 - You MAY NOT assert what a function body does beyond what its name, signature, \
 and docstring show. Where the task depends on the implementation, instruct the \
-agent to read that specific file first — naming it exactly.
+agent to read that specific file first, naming it exactly.
 - For documentation tasks, compare the heading outlines against the code \
 structure and name concrete gaps: docs describing code that no longer exists, \
 and code with no documentation covering it.""")
@@ -150,7 +150,7 @@ def repo_context(root, max_files=600):
 def deep_context(root):
     """Structural map for a folder, if `promptx -c DIR --scan` has built one.
 
-    This UI has no Scan button — scanning is a CLI action. If an index exists it
+    This UI has no Scan button; scanning is a CLI action. If an index exists it
     is used automatically, so the two tools stay in sync.
     """
     if promptx_index is None or not root:
@@ -230,7 +230,7 @@ def expand(request, model, ctx_dir):
     # A work order that stops mid-sentence is worse than a short one: the agent
     # executes the visible steps and never learns the rest existed. Surface it.
     if (data.get("choices") or [{}])[0].get("finish_reason") == "length":
-        text += ("\n\n**WARNING — this work order was CUT OFF at the token limit "
+        text += ("\n\n**WARNING: this work order was CUT OFF at the token limit "
                  "and is incomplete.** Steps after the last one shown are missing. "
                  "Narrow the request, or point -c at a subdirectory.")
 

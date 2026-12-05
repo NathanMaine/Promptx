@@ -547,8 +547,21 @@ class ExpandWiring(unittest.TestCase):
         ns = {}
         start = old.index('SYSTEM = """')
         exec(old[start:old.index("\ndef ", start)], ns)
-        self.assertEqual(ns["SYSTEM"], server.SYSTEM)
-        self.assertEqual(ns["SYSTEM_DEEP"], server.SYSTEM_DEEP)
+        # After 0.9.0 the em dashes became plain punctuation. These five swaps
+        # are the only change allowed; any other drift still fails.
+        swaps = (
+            ("over `python` \u2014 `python`", "over `python`; `python`"),
+            ("VERBATIM \u2014 not summarized", "VERBATIM, not summarized"),
+            ("the work \u2014 it only proves", "the work; it only proves"),
+            ("you chose>  \u2014 one line, so", "you chose>  (one line), so"),
+            ("file first \u2014 naming it", "file first, naming it"),
+        )
+        for name in ("SYSTEM", "SYSTEM_DEEP"):
+            text = ns[name]
+            for a, b in swaps:
+                text = text.replace(a, b)
+            self.assertNotIn("\u2014", text)
+            self.assertEqual(text, getattr(server, name))
 
     def test_deepseek_budget_unchanged(self):
         self.assertEqual(self.run_expand(None, model="deepseek-v4-flash")["max_tokens"], 6000)

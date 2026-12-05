@@ -2,14 +2,14 @@
 code actually contains, not just what the files are called.
 
 The problem this solves: given only filenames, a good model correctly refuses
-tasks like "update all documentation" — it cannot know what the docs currently
+tasks like "update all documentation": it cannot know what the docs currently
 say. Given full file contents it could, but a real project is hundreds of
 thousands of tokens and will not fit.
 
 So we send structure instead of source. Per file: imports, class and function
 signatures, the first line of each docstring; for Markdown, the heading
 outline. That is roughly 50 tokens per file rather than 4,000, so a whole
-project lands around 6K tokens — enough for the model to reason about what
+project lands around 6K tokens, enough for the model to reason about what
 exists and how it fits together.
 
 The index is cached as JSON and refreshed incrementally: a file whose size and
@@ -29,7 +29,7 @@ import subprocess
 import time
 
 # Directories that are never worth indexing. Kept in sync with the SKIP_DIRS
-# set in server.py's browser-side scanner — the two scanners should not
+# set in server.py's browser-side scanner; the two scanners should not
 # disagree about what exists.
 SKIP_DIRS = {
     ".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv",
@@ -48,7 +48,7 @@ CONF_EXT = {".json", ".yaml", ".yml", ".toml", ".ini", ".cfg", ".env"}
 
 # Guardrails. A single enormous file should not eat the whole budget, and the
 # finished index still has to fit the expander's prompt. The defaults suit
-# mid-sized projects; big repos can raise both — the 1M-context expanders
+# mid-sized projects; big repos can raise both; the 1M-context expanders
 # (qwen3.8-max, qwen3.7-flash) carry maps several times this size without
 # noticing.
 MAX_PARSE_BYTES = 400_000      # skip parsing anything larger
@@ -108,10 +108,10 @@ def _python_outline(src):
     for node in tree.body:
         if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef)):
             d = _first_line(ast.get_docstring(node))
-            defs.append(f"def {sig(node)}" + (f"  — {d}" if d else ""))
+            defs.append(f"def {sig(node)}" + (f"  # {d}" if d else ""))
         elif isinstance(node, ast.ClassDef):
             d = _first_line(ast.get_docstring(node))
-            defs.append(f"class {node.name}" + (f"  — {d}" if d else ""))
+            defs.append(f"class {node.name}" + (f"  # {d}" if d else ""))
             for sub in node.body:
                 if isinstance(sub, (ast.FunctionDef, ast.AsyncFunctionDef)):
                     defs.append(f"    .{sig(sub)}")
@@ -137,7 +137,7 @@ def _python_outline(src):
                 except (RecursionError, ValueError):   # absurd nesting or a huge literal
                     shown = "?"
                 defs.append(f"sys.path.{fn.attr}({shown})  "
-                            f"— imports below resolve relative to this")
+                            f"# imports below resolve relative to this")
 
     return {"imports": sorted(set(imports))[:20],
             "defs": defs[:MAX_ENTRIES_PER_FILE],
@@ -177,7 +177,7 @@ _HEADING = re.compile(r"^(#{1,4})\s+(.+)$", re.M)
 
 
 def _markdown_outline(src):
-    """Heading outline — the table of contents the model needs to know what a
+    """Heading outline: the table of contents the model needs to know what a
     doc already covers."""
     heads = [f"{'  ' * (len(m.group(1)) - 1)}{m.group(1)} {m.group(2).strip()}"
              for m in _HEADING.finditer(src)]
@@ -187,7 +187,7 @@ def _markdown_outline(src):
 
 
 def _conf_outline(path, src):
-    """Top-level keys only. Never values — they hold secrets."""
+    """Top-level keys only. Never values; they hold secrets."""
     ext = path.suffix.lower()
     keys = []
     try:
@@ -297,7 +297,7 @@ def scan(root, cache_dir, force=False):
         "parsed": parsed,
         "reused": reused,
         "truncated": len(files) >= MAX_FILES,
-        # .git is in SKIP_DIRS so it never appears in files — record it here,
+        # .git is in SKIP_DIRS so it never appears in files; record it here,
         # because the verification block needs to know whether `git diff` works.
         "vcs": "git" if (root / ".git").exists() else None,
         "files": files,
@@ -313,7 +313,7 @@ def scan(root, cache_dir, force=False):
 
 
 def list_indexed(cache_dir):
-    """Every folder that has been scanned — powers the picker."""
+    """Every folder that has been scanned; powers the picker."""
     out = []
     d = pathlib.Path(cache_dir)
     if not d.is_dir():
@@ -324,7 +324,7 @@ def list_indexed(cache_dir):
             out.append({"root": data.get("root", "?"),
                         "file_count": data.get("file_count", 0),
                         "scanned_at": data.get("scanned_at", 0),
-                        # pushed from another machine — this host cannot rescan it
+                        # pushed from another machine; this host cannot rescan it
                         "remote": bool(data.get("remote"))})
         except (json.JSONDecodeError, OSError):
             continue
@@ -332,11 +332,11 @@ def list_indexed(cache_dir):
 
 
 # --------------------------------------------------------------------------
-# snapshot and check — observing reality instead of trusting a report
+# snapshot and check: observing reality instead of trusting a report
 # --------------------------------------------------------------------------
 #
 # Every earlier attempt at this tried to make the agent honest: demand raw
-# output, forbid summarizing, insist on the whole suite. That is unwinnable —
+# output, forbid summarizing, insist on the whole suite. That is unwinnable:
 # a claim cannot be verified by asking the claimant more firmly.
 #
 # So don't. promptx runs on the same machine as the files. Record the state
@@ -352,7 +352,7 @@ def snap_path(root, cache_dir):
 
 
 def _file_sha(path):
-    """Content hash. mtime alone is too weak — `touch` fakes a change, and an
+    """Content hash. mtime alone is too weak: `touch` fakes a change, and an
     agent that rewrites a file byte-identically has not changed anything."""
     try:
         if path.stat().st_size > SNAP_MAX_HASH_BYTES:
@@ -419,7 +419,7 @@ def run_tests(root, cmd, timeout=900):
 def spec_paths(text, known=()):
     """Repo-relative paths a work order actually names.
 
-    Backticked tokens are the reliable signal — the system prompt requires full
+    Backticked tokens are the reliable signal; the system prompt requires full
     relative paths, and models comply. Anything already in the index counts too,
     which catches paths mentioned in prose.
     """
@@ -493,7 +493,7 @@ def compare(root, cache_dir, with_tests=True):
     root = pathlib.Path(root).resolve()
     before = load_snapshot(root, cache_dir)
     if not before:
-        return {"error": "no snapshot for this folder — run --snap first"}
+        return {"error": "no snapshot for this folder; run --snap first"}
 
     idx = load_index(root, cache_dir) or {}
     after_files = _walk_state(root)
@@ -527,7 +527,7 @@ def compare(root, cache_dir, with_tests=True):
 def _sans_timing(summary):
     """Test summaries embed wall-clock ("21 passed in 4.91s") which varies
     every run, so raw string equality NEVER matches on a suite with nonzero
-    runtime — discovered because the first unit test hand-crafted identical
+    runtime, discovered because the first unit test hand-crafted identical
     strings and thereby tested the branch, not the reality."""
     return re.sub(r"\s+in\s+[\d.]+\s*s\b", "", summary or "")
 
@@ -597,7 +597,7 @@ def format_report(rep):
                 indiscriminate = True
                 L.append("  -> INDISCRIMINATE: green before and after with "
                          "identical counts. The suite cannot tell whether the "
-                         "work was done — only that nothing broke. For build "
+                         "work was done, only that nothing broke. For build "
                          "tasks, demand a test that fails before and passes "
                          "after.")
         L.append("")
@@ -612,7 +612,7 @@ def format_report(rep):
     if problems:
         L.append("FAIL: " + "; ".join(problems))
     elif indiscriminate:
-        # Not a FAIL — docs-only tasks legitimately leave the suite untouched.
+        # Not a FAIL: docs-only tasks legitimately leave the suite untouched.
         # But OK would overclaim, so say exactly what was and wasn't proven.
         L.append("OK (unproven): files changed and nothing broke, but no test "
                  "discriminates this work from a no-op.")
@@ -659,10 +659,10 @@ def verification_block(index):
     """A verification section the agent cannot satisfy by describing it.
 
     Built in code, not by a model. Whether a verification gate exists at all is
-    not a judgement call — it is the one part of the work order that must be
+    not a judgement call; it is the one part of the work order that must be
     present every time, so it must not depend on sampling.
     """
-    lines = ["## VERIFICATION — paste raw output, do not summarize", ""]
+    lines = ["## VERIFICATION: paste raw output, do not summarize", ""]
     cmds = []
 
     cmd = test_command(index)
@@ -678,7 +678,7 @@ def verification_block(index):
         lines.append("```")
         lines.append("")
     lines.append(
-        "Paste the output of every command above VERBATIM — the exact final "
+        "Paste the output of every command above VERBATIM: the exact final "
         "summary line included. Do not count, total, round, or characterize "
         "the results, and do not report a subset as if it were the whole run. "
         "If anything fails, say so plainly and stop rather than continuing.")
@@ -693,7 +693,7 @@ def verification_block(index):
 def has_verification(text):
     """Did the model already produce a gate that demands evidence?
 
-    Requires both a verification heading and an explicit verbatim demand — a
+    Requires both a verification heading and an explicit verbatim demand; a
     heading alone is what produced 'all 6 tests pass' from a 2-test run.
     """
     low = (text or "").lower()
@@ -703,13 +703,13 @@ def has_verification(text):
 
 
 # --------------------------------------------------------------------------
-# plan lint — mechanical coherence checks on the generated work order
+# plan lint: mechanical coherence checks on the generated work order
 # --------------------------------------------------------------------------
 #
 # Most of "is this plan sound?" turns out to be derivable, not judgement:
 # whether a file exists is an index lookup, and whether step 4 uses something
 # step 7 creates is arithmetic on step numbers. A model audit can catch the
-# rest, but these four never need one — and unlike a model, they cannot be
+# rest, but these four never need one, and unlike a model, they cannot be
 # talked out of it by a plausible-sounding step.
 
 _CREATE_RE = re.compile(
@@ -719,7 +719,7 @@ _STEP_RE = re.compile(r"^\s{0,3}(?:step\s+)?(\d{1,2})[.):]\s", re.I | re.M)
 
 
 def _spec_steps(text):
-    """[(step_number, step_text)] — resilient to formatting variation."""
+    """[(step_number, step_text)]: resilient to formatting variation."""
     marks = list(_STEP_RE.finditer(text or ""))
     steps = []
     for i, m in enumerate(marks):
@@ -746,10 +746,10 @@ def lint_plan(text, index):
             path = m.group(1).strip().lstrip("./")
             created.setdefault(path, num)
             # check 1: told to create a file that already exists.
-            # This exact failure shipped once — see FIELD-NOTES bug 8.
+            # This exact failure shipped once; see FIELD-NOTES bug 8.
             if path in known:
                 findings.append(
-                    f"step {num} says to CREATE `{path}` — it already exists "
+                    f"step {num} says to CREATE `{path}`, but it already exists "
                     f"({index['files'][path].get('size', '?')} bytes). "
                     f"If the map missed why (e.g. sys.path), verify before overwriting.")
 
@@ -760,7 +760,7 @@ def lint_plan(text, index):
             if path in created and created[path] > num and path not in known:
                 findings.append(
                     f"step {num} references `{path}` but it is not created "
-                    f"until step {created[path]} — order is inverted.")
+                    f"until step {created[path]}: order is inverted.")
 
     # check 3: paths that neither exist nor are created by any step
     mentioned = set()
@@ -789,7 +789,7 @@ def lint_plan(text, index):
         if path not in known and path not in created:
             findings.append(
                 f"`{path}` is referenced but does not exist and no step "
-                f"creates it — possible typo or invented path.")
+                f"creates it: possible typo or invented path.")
 
     # check 4: verification gate that cannot run
     low = text.lower()
@@ -799,7 +799,7 @@ def lint_plan(text, index):
         if not any("test" in p for p in created):
             findings.append(
                 "verification runs pytest, but the project has no test files "
-                "and no step creates any — the gate can never pass.")
+                "and no step creates any, so the gate can never pass.")
 
     return findings
 
@@ -808,7 +808,7 @@ def lint_block(findings):
     """Render findings as a section appended to the work order."""
     if not findings:
         return ""
-    L = ["", "## PLAN LINT — provable inconsistencies, check before executing", ""]
+    L = ["", "## PLAN LINT: provable inconsistencies, check before executing", ""]
     for f in findings:
         L.append(f"- {f}")
     return "\n".join(L)
@@ -870,5 +870,5 @@ def render(index, max_chars=MAX_RENDER_CHARS):
               f"({index.get('file_count', 0)} files, "
               f"indexed {time.strftime('%Y-%m-%d %H:%M', time.localtime(index.get('scanned_at', 0)))})")
     if truncated or index.get("truncated"):
-        header += "\nNOTE: index truncated — some files are not shown."
+        header += "\nNOTE: index truncated; some files are not shown."
     return header + "\n\n" + "\n".join(lines)

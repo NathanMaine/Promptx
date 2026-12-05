@@ -1,7 +1,7 @@
 """The version of this promptx checkout.
 
 Single source of truth is the VERSION file at the repo root, read from next
-to this module — so copied installs (~/bin, the NAS container's /app) keep
+to this module, so copied installs (~/bin, the NAS container's /app) keep
 working without a package install. Bump VERSION and tag the release on the
 way out; the UI footer and /api/version show it so you can tell what is
 running without opening the box.

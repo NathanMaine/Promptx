@@ -1,7 +1,7 @@
 # Keeps the hosted promptx UI running across reboots.
 #
 # Without this, server.py runs under nohup and dies the next time the box
-# restarts — silently, and you find out weeks later when the bookmark 404s.
+# restarts, silently, and you find out weeks later when the bookmark 404s.
 #
 # Install:
 #   sudo cp systemd/promptx.service /etc/systemd/system/

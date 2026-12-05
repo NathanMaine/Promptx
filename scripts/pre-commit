@@ -2,7 +2,7 @@
 # Blocks a commit that contains something shaped like a live credential.
 #
 # .gitignore protects files you never add. It does nothing about a key pasted
-# directly into tracked source — which is the likelier accident. This checks
+# directly into tracked source, which is the likelier accident. This checks
 # the staged diff itself.
 #
 # Install:  bash scripts/install-hooks.sh
@@ -19,7 +19,7 @@ report() {
     if [ "$FOUND" = 0 ]; then
         echo ""
         echo "=============================================="
-        echo " COMMIT BLOCKED — possible credential staged"
+        echo " COMMIT BLOCKED: possible credential staged"
         echo "=============================================="
     fi
     FOUND=1

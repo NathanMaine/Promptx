@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""promptx — turn a vague request into an explicit spec before your coding model sees it.
+"""promptx: turn a vague request into an explicit spec before your coding model sees it.
 
 Small local models follow explicit instructions well and infer badly. Given
 "build me an auth system" they guess; given "create these three files with
@@ -7,7 +7,7 @@ these classes, then run pytest" they execute reliably. Ambiguity is what makes
 them loop.
 
 This runs your request through a fast model that rewrites it as an unambiguous
-work order — naming files, ordering operations, and adding a verification step.
+work order, naming files, ordering operations, and adding a verification step.
 
     promptx "add user auth"                  # expand using the default model
     promptx -c . "add user auth"             # include the repo tree so paths are real
@@ -39,7 +39,7 @@ import urllib.error
 import urllib.request
 
 # Sits next to this script in ~/bin. Without it, promptx still works on
-# filenames alone — you just lose --scan.
+# filenames alone; you just lose --scan.
 try:
     import promptx_index
 except ImportError:
@@ -60,11 +60,11 @@ INDEX_DIR = pathlib.Path(os.getenv("PROMPTX_INDEX_DIR",
 HOSTED_URL = os.getenv("PROMPTX_HOSTED_URL", "http://localhost:7331")
 
 SUGGESTED = [
-    ("google/gemini-2.5-flash-lite", "$0.10/M — fast, clean output. Default."),
-    ("qwen/qwen3.7-flash", "$0.03/M — cheapest non-free, 1M context"),
-    ("qwen/qwen3.8-max", "$2/M in · $6/M out — flagship Qwen, 1M context; huge scanned maps"),
-    ("meta-llama/llama-3.1-8b-instruct", "$0.05/M — small and literal"),
-    ("inclusionai/ling-3.0-flash:free", "free tier — fine for this, rate limited"),
+    ("google/gemini-2.5-flash-lite", "$0.10/M: fast, clean output. Default."),
+    ("qwen/qwen3.7-flash", "$0.03/M: cheapest non-free, 1M context"),
+    ("qwen/qwen3.8-max", "$2/M in · $6/M out: flagship Qwen, 1M context; huge scanned maps"),
+    ("meta-llama/llama-3.1-8b-instruct", "$0.05/M: small and literal"),
+    ("inclusionai/ling-3.0-flash:free", "free tier: fine for this, rate limited"),
     ("anthropic/claude-haiku-4.5", "pricier, best instruction-following if it matters"),
     ("--local", "your own model server (PROMPTX_LOCAL_URL); free"),
 ]
@@ -85,17 +85,17 @@ import-error loops.
 3. State the order of operations. Create dependencies BEFORE the files that \
 import them.
 4. End with a VERIFICATION section the agent cannot fake:
-   - Give exact commands. Prefer `python3` over `python` — `python` is often absent.
+   - Give exact commands. Prefer `python3` over `python`; `python` is often absent.
    - Run the WHOLE suite, never a single test file.
-   - Demand the raw output pasted VERBATIM — not summarized, not counted by hand.
+   - Demand the raw output pasted VERBATIM, not summarized, not counted by hand.
    - Include a command that proves which files changed (e.g. `git diff --stat`).
    - State: report numbers exactly as printed, including failures. Do not round,
      total, or characterize them. If something fails, say so and stop.
    - For build tasks: include a NEW or EXTENDED test that FAILS before the
      change and PASSES after it. A suite that is green both before and after
-     proves nothing about the work — it only proves nothing broke.
+     proves nothing about the work; it only proves nothing broke.
 5. Add a short "Do NOT" section naming the likeliest wrong turn for this task.
-5b. If the request admits more than one reasonable reading (e.g. "coverage" could mean test coverage or feature coverage), the FIRST line of your output must be:  READ AS: <the reading you chose>  — one line, so a wrong choice is caught in one second instead of after an hour of correct work on the wrong goal. If only one reading is sensible, omit the line entirely; do not use it to restate obvious requests.
+5b. If the request admits more than one reasonable reading (e.g. "coverage" could mean test coverage or feature coverage), the FIRST line of your output must be:  READ AS: <the reading you chose>  (one line), so a wrong choice is caught in one second instead of after an hour of correct work on the wrong goal. If only one reading is sensible, omit the line entirely; do not use it to restate obvious requests.
 6. Under 250 words. Dense and specific, not padded.
 7. Output ONLY the work order. No preamble, no reasoning, no commentary about \
 what you did. Do not explain your process. Begin directly with the first step (or the READ AS line when present).
@@ -114,7 +114,7 @@ You do NOT have the full source. So:
   between docs and code, and what a change must touch.
 - You MAY NOT assert what a function body does beyond what its name, signature,
   and docstring show. Where the task depends on the implementation, instruct the
-  agent to read that specific file first — naming it exactly.
+  agent to read that specific file first, naming it exactly.
 - For documentation tasks, compare the heading outlines against the code
   structure and name concrete gaps: docs describing code that no longer exists,
   and code with no documentation covering it."""
@@ -176,7 +176,7 @@ def deep_context(root):
 def enforce_verification(text, idx):
     """Guarantee the work order ends with a gate that demands evidence.
 
-    The system prompt asks for one, and usually gets it — but "usually" is the
+    The system prompt asks for one, and usually gets it, but "usually" is the
     wrong standard for the step whose absence let an agent report a green suite
     it never ran. So this is decided in code: if the model's own gate does not
     demand verbatim output, a derived one is appended. No second model, because
@@ -193,7 +193,7 @@ def do_scan_cli(root, push=False):
     """Scan a folder, and optionally publish the map to the hosted instance.
 
     Scanning happens here, on the machine that can actually see the files. Only
-    the resulting map travels — which is what makes a laptop project usable from
+    the resulting map travels, which is what makes a laptop project usable from
     the hosted UI on a phone.
     """
     root = str(pathlib.Path(root).expanduser().resolve())
@@ -219,7 +219,7 @@ def do_scan_cli(root, push=False):
             raise SystemExit(f"promptx: could not reach {url}: {exc}")
         if res.get("error"):
             raise SystemExit(f"promptx: push rejected: {res['error']}")
-        print(f"  pushed to {HOSTED_URL} — pick this folder there to use it")
+        print(f"  pushed to {HOSTED_URL}; pick this folder there to use it")
 
     print(f"\nnow:  promptx -c {root} \"your request\"")
     return 0
@@ -284,7 +284,7 @@ def expand(request, model, context=None, local=False, timeout=180, deep=None):
     # A work order that stops mid-sentence is worse than a short one: the agent
     # executes the visible steps and never learns the rest existed. Surface it.
     if (data.get("choices") or [{}])[0].get("finish_reason") == "length":
-        text += ("\n\n**WARNING — this work order was CUT OFF at the token limit "
+        text += ("\n\n**WARNING: this work order was CUT OFF at the token limit "
                  "and is incomplete.** Steps after the last one shown are missing. "
                  "Narrow the request, or point -c at a subdirectory.")
     return text
@@ -344,7 +344,7 @@ def main():
             raise SystemExit("promptx: promptx_index.py is not installed next to promptx")
         rows = promptx_index.list_indexed(INDEX_DIR)
         if not rows:
-            print("\n  no folders indexed yet — run:  promptx -c . --scan\n")
+            print("\n  no folders indexed yet; run:  promptx -c . --scan\n")
             return 0
         print("\nIndexed folders:\n")
         for r in rows:
@@ -364,7 +364,7 @@ def main():
     if args.snap and not args.request:
         # Web-UI bridge: the spec was generated in the browser and Copied.
         # Read it from the clipboard so snap still knows which paths the work
-        # order names — the flow is Copy -> `promptx -c DIR --snap` -> paste
+        # order names; the flow is Copy -> `promptx -c DIR --snap` -> paste
         # into the agent -> `promptx -c DIR --check`.
         if promptx_index is None:
             raise SystemExit("promptx: promptx_index.py is not installed next to promptx")
@@ -374,7 +374,7 @@ def main():
         try:
             out = subprocess.run(["pbpaste"], capture_output=True, text=True, timeout=5)
             clip = (out.stdout or "").strip()
-            # Only treat the clipboard as a work order if it looks like one —
+            # Only treat the clipboard as a work order if it looks like one:
             # otherwise whatever you last copied becomes the "spec" silently.
             if len(clip) > 40 and ("`" in clip or "VERIFICATION" in clip.upper()):
                 spec = clip
@@ -391,7 +391,7 @@ def main():
         return 0
 
     if args.models:
-        print("\nSuggested expander models (one short call — cheap and fast wins):\n")
+        print("\nSuggested expander models (one short call: cheap and fast wins):\n")
         for name, why in SUGGESTED:
             print(f"  {name:38} {why}")
         print(f"\n  current default: {DEFAULT_MODEL}")

@@ -95,7 +95,7 @@ PROJECT_ROOTS = _project_roots(os.getenv("PROMPTX_ROOTS", ""))
 # The container bind-mounts this project at /app, so /app/.index and
 # <script dir>/.index are THE SAME directory on disk. Resolving it from the
 # script's own location instead of hardcoding /app means the container and a
-# bare host process share one index store — they used to disagree, and the
+# bare host process share one index store; they used to disagree, and the
 # host process silently saw zero indexed folders because /app does not exist
 # outside the container.
 _DEFAULT_INDEX = (pathlib.Path("/app/.index") if pathlib.Path("/app").is_dir()
@@ -118,7 +118,7 @@ MODELS = [
      "Flagship Qwen · 1M context",
      "The heavyweight option: a 1M-token window with flagship-grade planning. "
      "Use it when the scanned map is huge or the cheap tier keeps losing the "
-     "plot — big repos, tangled import graphs, multi-package changes. Costs "
+     "plot: big repos, tangled import graphs, multi-package changes. Costs "
      "about 20x the default per expansion, which is still only cents. Overkill "
      "for small, simple requests."),
     ("meta-llama/llama-3.1-8b-instruct", "Llama 3.1 8B", "$0.05/M",
@@ -129,10 +129,10 @@ MODELS = [
     ("inclusionai/ling-3.0-flash:free", "Ling 3.0 Flash", "free",
      "No cost · rate limited",
      "Free tier, perfectly adequate for this one-shot rewriting task. Falls over "
-     "under heavy use because of rate limits — fine for occasional expansions."),
+     "under heavy use because of rate limits, fine for occasional expansions."),
     ("anthropic/claude-haiku-4.5", "Claude Haiku 4.5", "~$1/M",
      "Best reasoning of the cheap tier",
-     "Noticeably better at catching what you did NOT say — missing dependencies, "
+     "Noticeably better at catching what you did NOT say: missing dependencies, "
      "ordering problems, edge cases. Worth the extra cost for gnarly multi-file "
      "refactors where a bad plan wastes an hour."),
     ("deepseek-v4-flash", "DeepSeek V4 Flash", "$0.14/M",
@@ -192,17 +192,17 @@ import-error loops.
 3. State the order of operations. Create dependencies BEFORE the files that \
 import them.
 4. End with a VERIFICATION section the agent cannot fake:
-   - Give exact commands. Prefer `python3` over `python` — `python` is often absent.
+   - Give exact commands. Prefer `python3` over `python`; `python` is often absent.
    - Run the WHOLE suite, never a single test file.
-   - Demand the raw output pasted VERBATIM — not summarized, not counted by hand.
+   - Demand the raw output pasted VERBATIM, not summarized, not counted by hand.
    - Include a command that proves which files changed (e.g. `git diff --stat`).
    - State: report numbers exactly as printed, including failures. Do not round,
      total, or characterize them. If something fails, say so and stop.
    - For build tasks: include a NEW or EXTENDED test that FAILS before the
      change and PASSES after it. A suite that is green both before and after
-     proves nothing about the work — it only proves nothing broke.
+     proves nothing about the work; it only proves nothing broke.
 5. Add a short "Do NOT" section naming the likeliest wrong turn for this task.
-5b. If the request admits more than one reasonable reading (e.g. "coverage" could mean test coverage or feature coverage), the FIRST line of your output must be:  READ AS: <the reading you chose>  — one line, so a wrong choice is caught in one second instead of after an hour of correct work on the wrong goal. If only one reading is sensible, omit the line entirely; do not use it to restate obvious requests.
+5b. If the request admits more than one reasonable reading (e.g. "coverage" could mean test coverage or feature coverage), the FIRST line of your output must be:  READ AS: <the reading you chose>  (one line), so a wrong choice is caught in one second instead of after an hour of correct work on the wrong goal. If only one reading is sensible, omit the line entirely; do not use it to restate obvious requests.
 6. Under 250 words. Dense and specific, not padded.
 7. Output ONLY the work order. No preamble, no reasoning, no commentary about \
 what you did. Begin directly with the first step (or the READ AS line when present).
@@ -232,7 +232,7 @@ You do NOT have the full source. So:
 between docs and code, and what a change must touch.
 - You MAY NOT assert what a function body does beyond what its name, signature, \
 and docstring show. Where the task depends on the implementation, instruct the \
-agent to read that specific file first — naming it exactly.
+agent to read that specific file first, naming it exactly.
 - For documentation tasks, compare the heading outlines against the code \
 structure and name the concrete gaps: sections that describe code that no \
 longer exists, and code with no documentation covering it.""")
@@ -314,7 +314,7 @@ def deep_context(ctx_dir):
     Deliberately does NOT go through safe_root. An index is inert data that was
     already built and stored; rendering it touches no filesystem. That is what
     lets a laptop push an index for /Users/you/project and then expand against
-    it from a phone — the NAS never needs to see those files, only the map.
+    it from a phone; the NAS never needs to see those files, only the map.
 
     Returns None when there is no index, and the caller falls back to a plain
     filename listing (which does go through safe_root, because it reads disk).
@@ -424,7 +424,7 @@ def expand(request, model, ctx_dir, opts=None, out=None):
     # A work order that stops mid-sentence is worse than a short one: the agent
     # executes the visible steps and never learns the rest existed. Surface it.
     if (data.get("choices") or [{}])[0].get("finish_reason") == "length":
-        text += ("\n\n**WARNING — this work order was CUT OFF at the token limit "
+        text += ("\n\n**WARNING: this work order was CUT OFF at the token limit "
                  "and is incomplete.** Steps after the last one shown are missing. "
                  "Narrow the request, or point -c at a subdirectory.")
 
@@ -553,7 +553,7 @@ def store_index(payload):
     files actually are, and uploads only the structural map. Expansion then
     works from any device, including ones that cannot see those files at all.
 
-    Only the map is transmitted — signatures, docstrings, and headings. No file
+    Only the map is transmitted: signatures, docstrings, and headings. No file
     bodies, and no config values (the indexer records key names only).
     """
     if promptx_index is None:
@@ -641,17 +641,17 @@ def list_folders():
                     "file_count": row["file_count"] if row else 0,
                     "scanned_at": row["scanned_at"] if row else 0,
                     # A pushed index describes files this host cannot see, so
-                    # it can never be rescanned here — only re-pushed from the
+                    # it can never be rescanned here, only re-pushed from the
                     # machine that owns them.
                     "remote": bool(row and row.get("remote")),
                     "scannable": bool(safe_root(path))})
-    # indexed folders first — those are the ones being actively worked on
+    # indexed folders first; those are the ones being actively worked on
     return sorted(out, key=lambda r: (not r["indexed"], -r["scanned_at"], r["path"]))
 
 
 PAGE = r"""<!doctype html><html lang="en"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>promptx — Prompt Expander</title><style>
+<title>promptx: Prompt Expander</title><style>
 :root{--bg:#0f1420;--panel:#171d2b;--ink:#e8edf5;--muted:#94a0b4;--line:#26303f;
       --accent:#6ea8fe;--chip:#1e2636;--sh:0 2px 14px rgba(0,0,0,.35)}
 @media(prefers-color-scheme:light){:root{--bg:#eef1f6;--panel:#fff;--ink:#1a2230;
@@ -847,8 +847,8 @@ __BACKLINK__
 
 <div class="hist" id="hist" hidden><h2>Earlier</h2><div id="hlist"></div></div>
 
-<footer><b>promptx v__VERSION__</b> · <b>When to use it:</b> building or changing files — anywhere the agent needs a precise spec.
-<b>When not to:</b> audits and code review, since promptx sees file names but not contents — ask your agent directly for those.
+<footer><b>promptx v__VERSION__</b> · <b>When to use it:</b> building or changing files, anywhere the agent needs a precise spec.
+<b>When not to:</b> audits and code review, since promptx sees file names but not contents, so ask your agent directly for those.
 Always read the expansion before running it; it commits confidently to one reading of an ambiguous request.</footer>
 
 <script>
@@ -920,21 +920,21 @@ function drawIx(){
       s.className='ixstat on';scan.hidden=true;ref.hidden=false}
     else{
       /* A pushed index. This host cannot rescan the laptop, and on plain HTTP
-         the browser cannot re-read a folder without a user gesture either —
+         the browser cannot re-read a folder without a user gesture either:
          so the one-click Rescan button below opens the native picker; picking
          the folder again is the whole interaction. */
       s.innerHTML='indexed from another machine · '+f.file_count+' files · '+
         fmtAge(f.scanned_at)+
-        (stale?' <b>⚠ may be stale — if the agent edited files, rescan before expanding</b>':'');
+        (stale?' <b>⚠ may be stale: if the agent edited files, rescan before expanding</b>':'');
       s.className=stale?'ixstat err':'ixstat on';scan.hidden=true;ref.hidden=true;
       $('pick').textContent='Rescan “'+base+'”…'}
     }
   else{
     if(here){
-      s.textContent='not indexed — it can see file names only';
+      s.textContent='not indexed: it can see file names only';
       s.className='ixstat';scan.hidden=false;ref.hidden=true}
     else{
-      s.innerHTML='not on this NAS — '+pushHint(d);
+      s.innerHTML='not on this NAS: '+pushHint(d);
       s.className='ixstat';scan.hidden=true;ref.hidden=true}}}
 async function loadFolders(){
   try{const r=await fetch('/api/folders');FOLDERS=(await r.json()).folders||[]}
@@ -1235,7 +1235,7 @@ function pySkeleton(src){
 
 /* The server side uses Python's ast, so it is immune to prose. Here we only
    have regex, and without this stripping we harvest "imports" and "classes"
-   out of docstrings — a prompt containing the line "import them." really did
+   out of docstrings: a prompt containing the line "import them." really did
    show up as a dependency. Strip strings and comments before matching.
    \x22 is a double quote; literal ones would close the Python raw string. */
 function stripPy(src){
@@ -1251,7 +1251,7 @@ function pyOutline(src){
   const doc=d?firstLine(d[1]):'';
   const code=stripPy(src);
   const imports=[],defs=[];
-  /* [ \t]* not \s* — \s matches newlines, so a greedy ^(\s*) can start at an
+  /* [ \t]* not \s*, because \s matches newlines, so a greedy ^(\s*) can start at an
      earlier blank line and swallow them, making every top-level def look
      indented (and therefore like a method). */
   for(const m of code.matchAll(/^[ \t]*import\s+([\w.]+)/gm))
@@ -1264,7 +1264,7 @@ function pyOutline(src){
   for(const m of code.matchAll(/^[ \t]*class\s+(\w+)/gm))defs.push('class '+m[1]);
   for(const m of code.matchAll(/^([A-Z][A-Z0-9_]{2,})\s*=/gm))defs.push(m[1]+' = ...');
   for(const m of code.matchAll(/^sys\.path\.(insert|append)\(([^)\n]{0,90})/gm))
-    defs.push('sys.path.'+m[1]+'('+m[2]+')  — imports below resolve relative to this');
+    defs.push('sys.path.'+m[1]+'('+m[2]+')  # imports below resolve relative to this');
   return {imports:uniq(imports,20),defs:defs.slice(0,MAX_ENTRIES),doc:doc}}
 
 /* What a browser scan uploads for one .py file. The fallback outline is the
@@ -1300,7 +1300,7 @@ function confOutline(src,ext){
   if(ext==='.json'){try{const o=JSON.parse(src);
     if(o&&typeof o==='object'&&!Array.isArray(o))keys=Object.keys(o)}catch(e){}}
   else{for(const m of src.matchAll(/^([A-Za-z_][\w.-]*)\s*[:=]/gm))keys.push(m[1])}
-  /* key NAMES only — values are where secrets live */
+  /* key NAMES only; values are where secrets live */
   return {imports:[],defs:uniq(keys,MAX_ENTRIES),doc:''}}
 
 function outlineFor(rel,src){
@@ -1325,7 +1325,7 @@ async function scanLocal(fileList){
   const all=[...fileList];
   if(!all.length)return;
 
-  /* The browser gives the folder NAME but never its absolute path — that is a
+  /* The browser gives the folder NAME but never its absolute path; that is a
      deliberate privacy boundary, not something to work around. So never demand
      the full path: if the box already holds one whose last segment matches what
      was picked, keep it (it will line up with `promptx -c <path>` on the CLI).
