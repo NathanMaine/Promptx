@@ -1,6 +1,6 @@
 # Changelog
 
-Notable changes. Bug detail — symptom, diagnosis, fix — lives in
+Notable changes. Bug detail (symptom, diagnosis, fix) lives in
 [docs/FIELD-NOTES.md](docs/FIELD-NOTES.md); this is the summary.
 
 ## 0.9.0 - 2026-12-04
@@ -327,17 +327,17 @@ would be rebuilt from the current (0.4.0) checkout and tagged 0.3.0. With it,
 a missing image fails loudly instead. 0.3.0 ignores the new `opts` field and never reads `presets.json`, so the
 saved presets stay on disk for a later re-upgrade.
 
-## 0.3.0 — 2026-08-05
+## 0.3.0 - 2026-08-05
 
 ### Added
 - Two local engines in the hosted picker, so you can choose per request:
-  **Spark (local · vLLM)** — the quicker path, one model live at a time —
+  **Spark (local · vLLM)**, the quicker path with one model live at a time,
   and **Spark (local · Ollama)**, the always-loaded fallback. Each has its
   own endpoint/model env vars (`PROMPTX_SPARK_VLLM_URL` /
   `PROMPTX_SPARK_VLLM_MODEL` alongside the existing `PROMPTX_SPARK_*`).
   Both stay free and on-LAN.
 - Docker deployment: `Dockerfile` + `docker-compose.yml`. The image is tagged
-  with the VERSION file, so updates and rollbacks are tag swaps — no
+  with the VERSION file, so updates and rollbacks are tag swaps: no
   hand-copied files, no NAS-local drift to merge. Compose runs the container
   read-only with no-new-privileges, read-only project mounts, keys via
   `env_file`, the index on a volume, and a healthcheck on `/api/version`.
@@ -348,26 +348,26 @@ saved presets stay on disk for a later re-upgrade.
   `models.md`, `documentation.md`, and `.env.example` so a redeploy from the
   repo alone carries it.
 
-## 0.2.0 — 2026-08-05
+## 0.2.0 - 2026-08-05
 
-First numbered release — everything under the old "Unreleased" heading ships
+First numbered release. Everything under the old "Unreleased" heading ships
 with it, plus the below.
 
 ### Added
-- `qwen/qwen3.8-max` as an expander option in all three UIs — flagship Qwen
+- `qwen/qwen3.8-max` as an expander option in all three UIs: flagship Qwen
   with a 1M context window, for huge scanned maps where the cheap tier drops
   structure ($2/M in, $6/M out).
 - Versioning. `VERSION` file + `promptx_version.py`: shown by
   `promptx --version`, in both web UI footers, in the hosted server's startup
-  log, and at `GET /api/version` — so you can tell which release a NAS
+  log, and at `GET /api/version`, so you can tell which release a NAS
   container is running without opening it. `install.sh` ships both files.
-- `docs/deployment.md` — "Updating a running install": the Docker
+- `docs/deployment.md`: new section "Updating a running install", covering the Docker
   bind-mount-at-/app flow, version check, rollback.
 
 ### Changed
 - File limits raised for large projects: index default 400 → **2,000 files**,
   rendered map 60K → **240K characters** (~60K tokens). Both are now env
-  overrides — `PROMPTX_MAX_FILES`, `PROMPTX_MAX_RENDER_CHARS` — so huge repos
+  overrides (`PROMPTX_MAX_FILES`, `PROMPTX_MAX_RENDER_CHARS`), so huge repos
   paired with a 1M-context expander can go further still.
 - Name-only trees (`-c` without `--scan`) 120/150 → **600 paths** in all
   three apps.
@@ -385,7 +385,7 @@ with it, plus the below.
 
 ### Added
 - Structural indexing (`promptx_index.py`). Sends signatures, docstrings, and
-  heading outlines instead of source — 19x compression measured on this repo —
+  heading outlines instead of source (19x compression measured on this repo),
   so the expander can answer questions about existing code rather than refusing.
 - `--scan`, `--push`, `--folders`. `--push` uploads a map built on the machine
   that has the files, so a hosted instance can serve projects it cannot see.
@@ -396,10 +396,10 @@ with it, plus the below.
   the test result before the agent works; afterwards reports specified paths
   never touched, unspecified changes, and the before/after suite result from an
   independent run. Exit 1 on mismatch. Closes #2 and #3.
-- Plan lint: four mechanical coherence checks on every generated work order —
+- Plan lint: four mechanical coherence checks on every generated work order:
   create-existing, use-before-create, phantom paths, unreachable verification.
   Catches the FIELD-NOTES bug-8 spec verbatim. Mostly closes #1.
-- `READ AS:` line — ambiguous requests now declare the chosen reading on line
+- `READ AS:` line: ambiguous requests now declare the chosen reading on line
   one instead of resolving it silently. Closes #4.
 - Indiscriminate-suite detection in `--check`: green-before/green-after with
   identical counts now yields `OK (unproven)` instead of a bare OK, and build
@@ -409,7 +409,7 @@ with it, plus the below.
   timing, so equality never matched a real suite), the phantom-path lint
   false-positived on every Do-NOT section, and the create-existing check
   matched only the literal verb "create". All fixed and retested in both
-  directions — see FIELD-NOTES bug 10.
+  directions; see FIELD-NOTES bug 10.
 
 ### Fixed
 - Work orders silently truncated at `max_tokens` (900 -> 2400, plus an explicit
@@ -423,5 +423,5 @@ with it, plus the below.
 - A Refresh button was offered for folders the server cannot reach.
 
 ### Documentation
-- `docs/FIELD-NOTES.md` — running log of every bug found in real use.
-- `docs/deployment.md` — UGOS ships `gpasswd`, not `usermod`.
+- `docs/FIELD-NOTES.md`: a running log of every bug found in real use.
+- `docs/deployment.md`: UGOS ships `gpasswd`, not `usermod`.
