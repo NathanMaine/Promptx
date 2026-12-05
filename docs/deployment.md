@@ -97,7 +97,7 @@ makes the container exit and restart over and over.
 
 ## 3. Run it with Docker (recommended)
 
-The code is baked into an image tagged with the version (`promptx:0.6.0`), so
+The code is baked into an image tagged with the version (`promptx:0.7.0`), so
 update and rollback are a tag change, never hand-copied files. Keys enter via
 `env_file`, the index persists in `./.index`, and project folders are mounted
 **read-only**.
@@ -106,7 +106,7 @@ update and rollback are a tag change, never hand-copied files. Keys enter via
 cd /srv/promptx
 mkdir -p .index && sudo chown 1000:1000 .index   # use your PROMPTX_UID:PROMPTX_GID
 docker compose up -d --build
-curl -s localhost:7331/api/version    # {"version": "0.6.0", ...}
+curl -s localhost:7331/api/version    # {"version": "0.7.0", ...}
 ```
 
 Create `.index` before the first start, owned by the user in `PROMPTX_UID` /

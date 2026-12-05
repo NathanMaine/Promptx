@@ -3,6 +3,56 @@
 Notable changes. Bug detail — symptom, diagnosis, fix — lives in
 [docs/FIELD-NOTES.md](docs/FIELD-NOTES.md); this is the summary.
 
+## 0.7.0 - 2026-12-04
+
+Browser scans of Python files now produce the same map as the command line
+(closes #5).
+
+### Changed
+- **Pick folder on this computer** sends a skeleton of each `.py` file
+  alongside its outline, and the server parses it with the command line's
+  `_python_outline`. The skeleton holds only what that parser reads: imports,
+  def and class names with argument names, the first line of the module and
+  of each top-level def and class docstring, method names, top-level
+  UPPERCASE names and `sys.path` calls. Bodies, assigned values, default
+  values, annotations and base classes are not sent. The skeleton is not
+  stored. The status line says how many Python files were parsed exactly.
+- Measured with `scripts/parity-report.py` (Python 3.12.8): the browser map
+  now matches the command line on 1,785 of 1,785 standard-library files
+  (the old regex outline: 155, 8.7%) and 40,311 of 40,315 site-packages files
+  (old: 4,718, 11.7%). The 4 that differ have a docstring written in
+  parentheses or as joined strings (`"""...""" ""`); the skeleton leaves
+  those out, so the map lacks that one summary line.
+- Anything the skeleton cannot cut safely (an unusual docstring, an import
+  or `sys.path` line that is not a plain statement) is left out rather than
+  sent whole. If a skeleton does not parse, or the page's 16 MB skeleton
+  budget runs out, that file keeps the browser's regex outline, as before.
+- Default argument values are no longer uploaded or kept in a browser-built
+  map. The regex outline, which is still uploaded as the fallback, used to
+  keep them (`push=False`); it now keeps argument names only, as the command
+  line does.
+
+### Fixed
+- `promptx_index`: a `sys.path.insert(...)` argument nested thousands of
+  levels deep raised `RecursionError` and aborted the scan; it now shows `?`.
+
+### Added
+- `tests/test_browser_parity.py`: runs the page's skeleton code under node.
+  It requires identical outlines for 33 tricky fixtures, every Python file in
+  this repo and 400 standard-library files; checks that 8 inputs that once
+  leaked body text, values or defaults leak nothing, in the skeleton or in the
+  regex outline uploaded beside it; and checks the server side (skeletons parsed
+  and never stored, fallback, the POST size limit). Node tests are skipped
+  without node.
+- `scripts/parity-report.py`: the measurement above, rerunnable on any
+  folder (`python3 scripts/parity-report.py ~/code`).
+- POST bodies over 32 MB, or with a negative length, are refused before
+  being read.
+
+### Upgrading
+- Nothing to configure. Indexes built by an earlier browser scan keep their
+  regex outlines until the folder is picked again.
+
 ## 0.6.0 - 2026-12-03
 
 Portable configuration: nothing about one particular network, user or machine

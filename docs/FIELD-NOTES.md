@@ -373,6 +373,45 @@ all, verified in the same run.
 Client-side scanning uses regex where the CLI uses `ast`. Both share the same
 2,000-file default cap since 0.2.0, and the skip-dir/config-extension sets were
 re-synced then too (the browser scanner had been missing `.env` outlines; the
-CLI had been missing `Pods`/`DerivedData` skips). The ast/regex gap remains:
-for a large repo, `promptx -c . --scan --push` from the terminal is still the
-more accurate path.
+CLI had been missing `Pods`/`DerivedData` skips).
+
+**Measured before the fix.** On this repo's own Python files, 33% of
+individual entries agreed. Causes: no per-function docstrings, default
+values kept (`push=False` vs `push`), nested functions labelled as methods,
+and the 30-entry cap filling in a different order.
+
+**Fixed in 0.7.0 (closes #5).** Rather than keep patching regex, the browser
+now sends a skeleton of each `.py` file: imports, def and class names with
+argument names, first docstring lines, top-level UPPERCASE names and
+`sys.path` calls, with every body replaced by `...`. The server parses it
+with `_python_outline`, the same function the CLI uses.
+`scripts/parity-report.py` measures it (Python 3.12.8): 1,785 of 1,785
+standard-library files identical (the old regex: 155) and 40,311 of 40,315
+site-packages files (old: 4,718). The 4 left are docstrings written in
+parentheses or as joined strings, which the skeleton omits.
+
+**What review of the first version caught.** The first skeleton matched
+every stdlib file and still had three real faults, none of which a
+stdlib-only corpus could show:
+1. Python 3.12 f-strings may reuse their own quote inside a replacement
+   field (`f"{"#" * 40}"`). The tokenizer ended the string early, counted a
+   bracket or comment that was really inside it, and merged the rest of the
+   file into one statement. The skeleton still parsed, so the regex fallback
+   never ran and the map silently lost everything after that line.
+2. In the same state, raw-text statements (imports, `sys.path` calls) swept
+   up the following lines, so function bodies and assigned values were
+   uploaded. Docstrings that could not be trimmed safely were sent whole,
+   and default argument values went up with every header.
+3. A deeply nested `sys.path.insert(...)` argument made `ast.unparse` raise
+   `RecursionError`, which escaped the upload handler and lost the whole
+   scan. A negative `Content-Length` slipped past the new size limit.
+
+Fixes: the tokenizer follows f-string replacement fields; imports and
+`sys.path` calls are sent only when they are a plain statement; headers are
+rebuilt from argument names; a docstring that cannot be cut safely is left
+out; the unparse is guarded. Each fault has a regression test. Lesson: a
+parity corpus proves agreement on the code it contains, not on what a
+skeleton may leak. Privacy needs its own adversarial cases.
+
+Still regex on both sides (and the same on both sides): JS/TS, Markdown,
+config files and other languages.

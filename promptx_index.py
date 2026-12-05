@@ -132,7 +132,10 @@ def _python_outline(src):
                     and isinstance(fn.value, ast.Attribute)
                     and fn.value.attr == "path"):
                 arg = node.value.args[-1] if node.value.args else None
-                shown = ast.unparse(arg)[:90] if arg is not None else "?"
+                try:
+                    shown = ast.unparse(arg)[:90] if arg is not None else "?"
+                except RecursionError:   # absurdly nested argument
+                    shown = "?"
                 defs.append(f"sys.path.{fn.attr}({shown})  "
                             f"— imports below resolve relative to this")
 

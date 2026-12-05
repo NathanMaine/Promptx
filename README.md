@@ -69,6 +69,15 @@ good at execution and weak at inference, runs it.
 
 ## What's new
 
+### 0.7.0: browser scans match the command line
+
+**Pick folder on this computer** used to approximate Python files with
+patterns, and matched the command line's map on about 9% of standard-library
+files. It now sends names and signatures (never function bodies or values)
+for the server to parse with the same code: 1,785 of 1,785 standard-library
+files and 40,311 of 40,315 third-party files match. See
+[CHANGELOG.md](CHANGELOG.md).
+
 ### 0.6.0: configure everything in `.env`
 
 Keys, local model servers, which folders may be scanned, the picker's model
@@ -299,6 +308,9 @@ promptx -c . --scan --push   # also upload the map to the hosted instance
 **On the hosted page**, step 1 does the same: **Scan folder** for folders the
 server can see, or **Pick folder on this computer** to scan a folder in your
 browser and upload only the map. **View project map** shows what was indexed.
+Since 0.7.0 both paths build the same map for Python files: the browser sends
+names and signatures only (no function bodies or values) and the server parses
+them with the command line's code.
 
 ### `--push`, for projects that live on your laptop
 

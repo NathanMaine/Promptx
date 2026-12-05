@@ -14,11 +14,11 @@
 
 services:
   promptx:
-    image: promptx:0.6.0
+    image: promptx:0.7.0
     build:
       context: .
       args:
-        VERSION: "0.6.0"
+        VERSION: "0.7.0"
     container_name: promptx
     # Run as the owner of your project files, so the scanner can read them
     # and the index volume stays writable. Set PROMPTX_UID / PROMPTX_GID in

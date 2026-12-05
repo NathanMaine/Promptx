@@ -52,6 +52,15 @@ the project roots (`PROMPTX_ROOTS`, or `/projects` in Docker). Typing
 `/Users/you/myproject` into the hosted page will not work, because that path
 does not exist on the server: use **Pick folder on this computer** instead.
 
+**Pick folder on this computer** reads the folder in your browser. For Python
+files it sends a skeleton: imports, def and class names with argument names,
+the first line of each top-level docstring, top-level UPPERCASE names and
+`sys.path` calls, with every body replaced by `...`. The server parses that
+with the same code the command line uses, so both build the same map. No
+function bodies, assigned values or default argument values are uploaded.
+`scripts/parity-report.py <folder>` shows how closely the two agree on your
+own code.
+
 So: hosted copy for projects that live on the server, and for reaching promptx
 from a phone or a machine with nothing installed. Local copy for whatever you
 are actually coding on. Leaving the folder blank works in either, and gets you
