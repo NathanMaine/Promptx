@@ -53,10 +53,12 @@ the project roots (`PROMPTX_ROOTS`, or `/projects` in Docker). Typing
 does not exist on the server: use **Pick folder on this computer** instead.
 
 **Pick folder on this computer** reads the folder in your browser. For Python
-files it sends a skeleton: imports, def and class names with argument names,
-the first line of each top-level docstring, top-level UPPERCASE names and the
-last argument of `sys.path` calls, with every body replaced by `...`. The server parses that
-with the same code the command line uses, so both build the same map. No
+files it sends a skeleton: imports, def, class and method names with
+argument names, a plain-text start of each top-level docstring's first line
+(at most 160 characters), top-level UPPERCASE names and the last argument of
+`sys.path` calls, with every body replaced by `...`. The server parses that
+with the same code the command line uses, so both build the same map, except
+that a docstring summary can come out shorter. No
 function bodies, assigned values or default argument values are uploaded.
 `scripts/parity-report.py <folder>` shows how closely the two agree on your
 own code.

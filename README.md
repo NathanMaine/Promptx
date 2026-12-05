@@ -74,8 +74,9 @@ good at execution and weak at inference, runs it.
 **Pick folder on this computer** used to approximate Python files with
 patterns, and matched the command line's map on about 9% of standard-library
 files. It now sends names and signatures (never function bodies or values)
-for the server to parse with the same code: 1,785 of 1,785 standard-library
-files and 40,311 of 40,315 third-party files match. See
+for the server to parse with the same code. 99.8% of 1,785 standard-library
+files and of 40,315 third-party files give an identical map; the rest differ
+only in a shorter docstring summary. See
 [CHANGELOG.md](CHANGELOG.md).
 
 ### 0.6.0: configure everything in `.env`

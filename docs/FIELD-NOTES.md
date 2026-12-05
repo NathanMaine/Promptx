@@ -385,10 +385,10 @@ now sends a skeleton of each `.py` file: imports, def and class names with
 argument names, first docstring lines, top-level UPPERCASE names and
 `sys.path` calls, with every body replaced by `...`. The server parses it
 with `_python_outline`, the same function the CLI uses.
-`scripts/parity-report.py` measures it (Python 3.12.8): 1,785 of 1,785
-standard-library files identical (the old regex: 155) and 40,311 of 40,315
-site-packages files (old: 4,718). The 4 left are docstrings written in
-parentheses or as joined strings, which the skeleton omits.
+`scripts/parity-report.py` measures it (Python 3.12.8): 1,781 of 1,785
+standard-library files identical (the old regex: 155) and 40,224 of 40,315
+site-packages files (old: 4,718). The rest have the same entries with a
+shorter docstring summary; none differ otherwise.
 
 **What review of the first version caught.** The first skeleton matched
 every stdlib file and still had three real faults, none of which a
@@ -421,6 +421,17 @@ as a fallback was still computed from the real source, so it carried default
 values and, when a stray quote confused it, body code. The live browser test
 caught that last one: the skeleton was clean and the upload was not. The
 fallback is now the regex outline of the skeleton itself.
+
+**A third review found the docstring cut still leaking** on a backslash
+anywhere in the line, tabs (Python expands them before counting 160),
+octal escapes and U+FEFF, which JS treats as whitespace and Python does
+not. It also found `if x: pass; import y` adding a top-level import. Three
+rounds of patching the docstring cut showed the approach was wrong: it tried
+to reproduce Python's string processing in JS. Now the browser sends only a
+plain-text prefix of the first line, up to the first backslash, tab or
+control character and at most 160 characters. Python shows such a prefix
+unchanged, so the upload can never exceed the map. The price is measured:
+0.2% of files get a shorter summary.
 
 Lesson: a parity corpus proves agreement on the code it contains, not on
 what an upload may leak. Privacy needs its own adversarial cases, checked

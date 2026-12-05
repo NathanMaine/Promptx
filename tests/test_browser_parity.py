@@ -112,6 +112,12 @@ FIXTURES = {
     "parenthesised and NFKC-normalised names": "(LIMIT) = 5\n\U0001d400\U0001d401 = 1\n",
     "sys.path with keywords and several arguments": (
         "import sys, os\nsys.path.insert(len('abc'), os.path.join('a', 'b'),)\nsys.path.append(p := 'x')\n"),
+    # Third review round.
+    "one-line blocks are not top level": (
+        "import sys\nif True: x = 1; HIDDEN = 2\nif v: pass; import backport\n"
+        "if 1: pass; sys.path.insert(0, 'lib')\ntry: import json\n"
+        "except ImportError: json = None; import simplejson\nmatch = 1; SHOWN = 2\n"),
+    "Other_ID characters in names": "def a\u00b7b():\n    pass\ndef f(\u2118):\n    pass\n",
 }
 
 SECRET_BODY = "BODY_SECRET_7f3a"
@@ -148,6 +154,13 @@ LEAK_CASES = {
     "escaped newline in a docstring": f'def f():\n    "Summary.\\n{SECRET_VALUE} details"\n',
     "docstring tail past 160 characters": f'def f():\n    """{"w " * 90}{SECRET_VALUE}"""\n',
     "sys.path first argument": f"import sys\nsys.path.insert(len('{SECRET_VALUE}'), 'lib')\n",
+    # Third review round: docstring text past what the map shows.
+    "backslash early in a long docstring": f'def f():\n    """a\\b {"x" * 300} {SECRET_VALUE}"""\n',
+    "continued docstring lines": f'def f():\n    """Summary \\\n    {SECRET_VALUE} more."""\n',
+    "tabs before the 160-character cut": 'def f():\n    """a' + "\t" * 25 + SECRET_VALUE + '"""\n',
+    "octal escape line break": f'def f():\n    """Summary\\012{SECRET_VALUE}"""\n',
+    "byte order mark as blank": f'def f():\n    """\ufeff\n    {SECRET_VALUE} line"""\n',
+    "byte order marks before the text": 'def f():\n    """' + "\ufeff" * 200 + SECRET_VALUE + '"""\n',
 }
 PRIVACY_SRC = f'''"""Module doc."""
 import os
@@ -161,6 +174,20 @@ class Client:
     def call(self):
         return "{SECRET_BODY}"
 '''
+
+
+def summary_only_shorter(got, want):
+    """Same map except that some docstring summaries are cut shorter.
+
+    The browser sends a docstring only up to its first backslash, tab or
+    control character (and at most 160 characters), so an unusual first line
+    can give a shorter summary than the command line's. Never a longer one.
+    """
+    if got is None or want is None or got["imports"] != want["imports"]:
+        return False
+    if not want["doc"].startswith(got["doc"]) or len(got["defs"]) != len(want["defs"]):
+        return False
+    return all(w.startswith(g) for g, w in zip(got["defs"], want["defs"]))
 
 
 def _stdlib_sample(limit=400):
@@ -211,7 +238,7 @@ class SkeletonParity(unittest.TestCase):
                 continue  # the CLI cannot parse it either; nothing to match
             compared += 1
             got = promptx_index._python_outline(skel) if skel is not None else None
-            if got != want:
+            if got != want and not summary_only_shorter(got, want):
                 failures.append(f"{name}\n  want {want}\n  got  {got}\n  skeleton:\n{skel}")
         return compared, failures
 

@@ -929,8 +929,8 @@ function uniq(a,n){return [...new Set(a)].slice(0,n)}
    bodies, values and defaults never appear in it. */
 
 /* The string prefix (r, b, f, rb, ...) at the end of s, or ''. */
-const PY_C='[\\p{L}\\p{Nl}\\p{Mn}\\p{Mc}\\p{Nd}\\p{Pc}]';
-const PY_ID='[\\p{L}\\p{Nl}_]'+PY_C+'*';
+const PY_C='[\\p{L}\\p{Nl}\\p{Mn}\\p{Mc}\\p{Nd}\\p{Pc}\\u2118\\u212e\\u309b\\u309c\\u00b7\\u0387\\u1369-\\u1371\\u19da]';
+const PY_ID='[\\p{L}\\p{Nl}_\\u2118\\u212e\\u309b\\u309c]'+PY_C+'*';
 const PY_NAME=new RegExp('^'+PY_ID+'$','u');
 const PY_END=new RegExp('^'+PY_C,'u');
 function pyPrefix(s){const m=s.match(/(?:^|[^\p{L}\p{N}\p{M}_])([rRbBuUfF]{1,2})$/u);return m?m[1]:''}
@@ -998,8 +998,13 @@ function pyLines(src){
   return L}
 
 /* The docstring if text[a,b) is one plain (or r/u) string and nothing else,
-   cut to its first non-blank line, which is all the map shows. '' when it
-   cannot be cut safely: better a missing summary than extra text uploaded. */
+   reduced to a safe prefix of its first line: up to the first character
+   whose meaning Python and JS could disagree on (a backslash, tab, control
+   or special line-break character) and at most the 160 characters the map
+   keeps. Python shows that prefix unchanged, so the upload is never more
+   than the map; an unusual first line can only make the summary shorter.
+   Leading blank lines and line continuations before the text are kept. */
+const PY_UNSAFE=/[\\\t\n\x00-\x1f\x7f-\x9f\u2028\u2029\ufeff]/;
 function pyDoc(ln,a,b){
   const t=ln.text;
   while(a<b&&/\s/.test(t[a]))a++;
@@ -1008,36 +1013,18 @@ function pyDoc(ln,a,b){
   if(!tk||!/^[rRuU]?$/.test(tk.pre))return '';
   const q=t[tk.s],len=tk.e-tk.s;
   const tri=len>=6&&t[tk.s+1]===q&&t[tk.s+2]===q;
-  const inner=tri?t.slice(tk.s+3,tk.e-3):t.slice(tk.s+1,tk.e-1);
-  /* Grow line by line until the text so far shows something. A line ending
-     in an odd number of backslashes continues onto the next one (in a raw
-     string the backslash is literal, so a trailing space keeps it so). */
-  const lines=inner.split('\n'),raw=/[rR]/.test(tk.pre);let k=0,kept;
+  const inner=tri?t.slice(tk.s+3,tk.e-3):t.slice(tk.s+1,tk.e-1),raw=/[rR]/.test(tk.pre);
+  let p=0;
   for(;;){
-    if(k>=lines.length)return '';
-    kept=lines.slice(0,k+1).join('\n');
-    const odd=kept.match(/\\*$/)[0].length%2===1;
-    if(odd&&!raw){k++;continue}
-    const shown=raw?kept:kept.replace(/\\\n/g,'');
-    if(!shown.trim()){k++;continue}
-    if(odd)kept+=' ';
+    if(p<inner.length&&' \t\n'.includes(inner[p])){p++;continue}
+    if(!raw&&inner[p]==='\\'&&inner[p+1]==='\n'){p+=2;continue}
     break}
-  /* Python ends a line at escapes and characters JS does not: stop there. */
-  let cut=-1;
-  for(let x=0;x<kept.length&&cut<0;x++){
-    const ch=kept[x];
-    if('\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029'.includes(ch)){cut=x;break}
-    if(ch!=='\\'||raw)continue;
-    const e=kept[x+1]||'';
-    if('nrfvN'.includes(e)||(e==='x'&&/^x(0[a-dA-D]|1[c-eC-E]|85)/.test(kept.slice(x+1,x+4)))||
-       ((e==='u'||e==='U')&&/^(u(2028|2029|0085|000[a-dA-D]|001[c-eC-E])|U(0000(2028|2029|0085|000[a-dA-D]|001[c-eC-E])))/i.test(kept.slice(x+1,x+10))))cut=x;
-    else x++}
-  if(cut>=0){kept=kept.slice(0,cut);
-    if(!(raw?kept:kept.replace(/\\\n/g,'')).trim())return ''}
-  if(!kept.includes('\\')){
-    const nl=kept.lastIndexOf('\n')+1,line=kept.slice(nl),lead=line.match(/^\s*/)[0].length;
-    if(line.length>lead+160){let e=lead+160;while(e<line.length&&/\s/.test(line[e]))e++;
-      kept=kept.slice(0,nl)+line.slice(0,Math.min(line.length,e+1))}}
+  let e=p;
+  while(e<inner.length&&e-p<400&&!PY_UNSAFE.test(inner[e]))e++;
+  let c=inner.slice(p,e);
+  if(!c.trim())return '';
+  if(c.length>160){let x=160;while(x<c.length&&c[x]===' ')x++;c=c.slice(0,Math.min(c.length,x+1))}
+  const kept=inner.slice(0,p)+c;
   for(const Q of [q,q==='"'?"'":'"']){
     const Q3=Q+Q+Q;
     if(!kept.endsWith(Q)&&!kept.includes(Q3))return tk.pre+Q3+kept+Q3}
@@ -1151,15 +1138,21 @@ function pySkeleton(src){
           if(b.ind!==bi||!/^(?:async\s+def|def)(?![\p{L}\p{N}\p{M}\p{Pc}])/u.test(b.text))continue;
           const bh=pyDefHead(b);if(bh)out.push('    '+bh+' ...')}}
       out.push('    ...');continue}
+    /* "if x: A = 1; import y" is a one-line block: nothing in it is top level */
+    if(/^(?:if|elif|else|for|while|try|except|finally|with|async)(?![\p{L}\p{N}\p{M}\p{Pc}])/u.test(t)||
+       (/^(?:match|case)(?![\p{L}\p{N}\p{M}\p{Pc}])/u.test(t)&&ln.c0.length&&!(ln.e0.length&&ln.e0[0]<ln.c0[0]))){
+      first=false;continue}
+    let ei=0;
     for(const [a,b] of pyParts(ln)){
       const s=t.slice(a,b).trim();if(!s)continue;
       if(first){first=false;const d=pyDoc(ln,a,b);if(d){out.push(d);continue}}
       if(/^(?:import|from)(?![\p{L}\p{N}\p{M}\p{Pc}])/u.test(s)){if(PY_IMPORT.test(s))out.push(s);continue}
-      const eq=ln.e0.filter(p=>p>=a&&p<b);
+      while(ei<ln.e0.length&&ln.e0[ei]<a)ei++;
+      const eq=[];for(let x=ei;x<ln.e0.length&&ln.e0[x]<b;x++)eq.push(ln.e0[x]);
       if(eq.length){
         const names=[];let p0=a;
         for(const p of eq){let g=t.slice(p0,p).trim();
-          while(/^\(.*\)$/s.test(g))g=g.slice(1,-1).trim();
+          for(let r=0;r<20&&/^\(.*\)$/s.test(g);r++)g=g.slice(1,-1).trim();
           if(PY_NAME.test(g)&&pyUpper(g))names.push(g);p0=p+1}
         if(names.length)out.push(names.map(x=>x+' = ').join('')+'...');
         continue}

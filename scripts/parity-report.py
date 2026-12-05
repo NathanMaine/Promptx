@@ -41,6 +41,20 @@ fs.writeFileSync(process.argv[3],JSON.stringify(out));
 """
 
 
+def summary_only_shorter(got, want):
+    """Same map except that some docstring summaries are cut shorter.
+
+    The browser sends a docstring only up to its first backslash, tab or
+    control character (and at most 160 characters), so an unusual first line
+    can give a shorter summary than the command line's. Never a longer one.
+    """
+    if got is None or want is None or got["imports"] != want["imports"]:
+        return False
+    if not want["doc"].startswith(got["doc"]) or len(got["defs"]) != len(want["defs"]):
+        return False
+    return all(w.startswith(g) for g, w in zip(got["defs"], want["defs"]))
+
+
 def _scanner(page):
     return page[page.index("function firstLine"):page.index("function jsOutline")]
 
@@ -91,7 +105,7 @@ def main():
     dirs = a.dirs or [sysconfig.get_paths()["stdlib"]]
     skip = () if a.dirs else ("site-packages",)
 
-    total = skel_ok = regex_ok = fallback = 0
+    total = skel_ok = shorter = regex_ok = fallback = 0
     bad = []
     for (path, src), (skel, regex) in run(collect(dirs, skip)):
         want = promptx_index._python_outline(src.replace("\r\n", "\n").replace("\r", "\n"))
@@ -103,6 +117,8 @@ def main():
             fallback += 1
         if got == want:
             skel_ok += 1
+        elif summary_only_shorter(got, want):
+            shorter += 1
         else:
             bad.append(path)
         regex_ok += regex == want
@@ -112,6 +128,8 @@ def main():
     print(f"Python {sys.version.split()[0]}, {total} files the command line can parse")
     print(f"  skeleton path identical: {skel_ok} ({skel_ok / total:.1%}),"
           f" {fallback} fell back to regex")
+    print(f"  same entries, a summary cut shorter: {shorter} ({shorter / total:.1%})")
+    print(f"  different:               {len(bad)}")
     print(f"  0.6.0 regex identical:   {regex_ok} ({regex_ok / total:.1%})")
     for p in bad[:a.show]:
         print("  differs:", p)

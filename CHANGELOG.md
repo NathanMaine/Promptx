@@ -12,18 +12,20 @@ Browser scans of Python files now produce the same map as the command line
 - **Pick folder on this computer** sends a skeleton of each `.py` file
   alongside its outline, and the server parses it with the command line's
   `_python_outline`. The skeleton holds only what that parser reads: imports,
-  def and class names with argument names, the first line (up to the 160
-  characters the map keeps) of the module and of each top-level def and class
-  docstring, method names, top-level UPPERCASE names and the last argument of
+  def and class names with argument names, a safe start of the first line of
+  the module and of each top-level def and class docstring (plain text up to
+  the first backslash, tab or control character, at most the 160 characters
+  the map keeps), method names, top-level UPPERCASE names and the last argument of
   `sys.path` calls. Bodies, assigned values, default values, annotations and
   base classes are not sent. The skeleton is not stored. The status line says
   how many Python files were parsed exactly.
 - Measured with `scripts/parity-report.py` (Python 3.12.8): the browser map
-  now matches the command line on 1,785 of 1,785 standard-library files
-  (the 0.6.0 regex outline: 155, 8.7%) and 40,311 of 40,315 site-packages
-  files (0.6.0: 4,718, 11.7%). The 4 that differ have a docstring written in
-  parentheses or as joined strings (`"""...""" ""`); the skeleton leaves
-  those out, so the map lacks that one summary line.
+  is identical to the command line's for 1,781 of 1,785 standard-library
+  files (the 0.6.0 regex outline: 155, 8.7%) and 40,224 of 40,315
+  site-packages files (0.6.0: 4,718, 11.7%). The rest (4 and 91) have the
+  same entries with a docstring summary cut shorter, because their first
+  line has an escape or backslash, or the docstring is written in
+  parentheses or as joined strings. None differ in any other way.
 - Anything the skeleton cannot cut safely (an unusual docstring, an import
   or `sys.path` line that is not a plain statement) is left out rather than
   sent whole. If a skeleton does not parse on the server, or the page's 16 MB
@@ -42,8 +44,9 @@ Browser scans of Python files now produce the same map as the command line
 
 ### Added
 - `tests/test_browser_parity.py`: runs the page's skeleton code under node.
-  It requires identical outlines for 40 tricky fixtures, every Python file in
-  this repo and 400 standard-library files; checks that 17 inputs that once
+  It requires identical outlines (or, for docstrings, a shorter summary)
+  for 42 tricky fixtures, every Python file in this repo and 400
+  standard-library files; checks that 23 inputs that once
   leaked body text, values or defaults leak nothing anywhere in the upload;
   checks speed on a 390 KB default value; and checks the server side
   (skeletons parsed and never stored, fallback, the POST size limit). Node
