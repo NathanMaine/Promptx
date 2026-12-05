@@ -3,6 +3,37 @@
 Notable changes. Bug detail — symptom, diagnosis, fix — lives in
 [docs/FIELD-NOTES.md](docs/FIELD-NOTES.md); this is the summary.
 
+## 0.9.0 - 2026-12-04
+
+### Added
+- **Autopilot** button on the hosted page (step 2, next to Preset). Your
+  local vLLM model reads the request and suggests a shape, add-ons, language
+  and format, with a short reason for each. It is a suggestion: the settings
+  are filled in, you can change anything, and Undo restores what you had.
+  `POST /api/autopilot`.
+- Local model only. The button is shown only when `PROMPTX_SPARK_VLLM_MODEL`
+  is set; Autopilot never calls OpenRouter or DeepSeek. It always sends
+  thinking off and temperature 0.
+- The model's answer is treated as untrusted: it is parsed as JSON and passed
+  through the same whitelist as any options. An unknown shape, invalid JSON,
+  a timeout or an unreachable server leaves your settings unchanged and says
+  why. Add-ons, language or format that do not fit are dropped and listed.
+- Measured on Qwen4-35B-A3B (vLLM, thinking off) with
+  `scripts/autopilot-report.py --repeat 2` (12 varied requests, 24 answers):
+  0 errors, 2.8 to 5.8 s, median 4.1 s; one earlier run took 11.6 s while the
+  model server was busy. A rename got Work order, a shared-list feature
+  4-gate build, an email Fix my writing, a logo Image prompt, a one-cent bug
+  Test first, "make it better" Work order with Ask before guessing.
+- Undo restores only the five settings Autopilot changed, so text typed in
+  More afterwards survives; running Autopilot again keeps the settings from
+  before the first suggestion.
+- `scripts/autopilot-report.py`: rerun the measurement above against any
+  promptx server.
+
+### Fixed
+- README: the style examples are labeled Qwen3.8 Flash-Next without
+  "(thinking off)", which could not be confirmed for those runs.
+
 ## 0.8.1 - 2026-12-04
 
 ### Added

@@ -148,7 +148,7 @@ remembered project folder, and expansion history in browser localStorage.
 
 ### HTTP API
 
-The page plus a small JSON API. As of 0.4.0: `/api/expand`, `/api/lint`,
+The page plus a small JSON API: `/api/expand`, `/api/autopilot`, `/api/lint`,
 `/api/guide`, `/api/map`, `/api/presets`, `/api/folders`, `/api/scan`, `/api/index`, `/api/version`.
 
 **`GET /`** → the HTML page. Any other path returns 404.
@@ -200,6 +200,16 @@ fits the chosen shape and language level.
 `{"guide": {"output", "effects", "warnings", "length"}, "system", "user"}`:
 a plain-English description of the options and the exact system prompt and
 user message they produce (without any project folder map). No model call.
+
+**`POST /api/autopilot`** with `{"request": "...", "dir": "..."}` asks the
+local vLLM model (`PROMPTX_SPARK_VLLM_MODEL`, thinking off, temperature 0,
+60 s timeout) to suggest settings. Returns `{"opts": {shape, small_model,
+addons, plain, format}, "why": {...}, "dropped": [...], "seconds", "model"}`,
+or `{"error"}`. Its answer is validated like any other options: an unknown
+shape is an error; add-ons, language or format that are unknown or do not fit
+the shape are dropped and listed in `dropped`. Without a local model it
+returns an error and makes no call. `dir` only tells it whether a project is
+selected; no files are sent.
 
 **`GET /api/presets`** lists built-in and saved presets. **`POST /api/presets`**
 with `{"action": "save" | "delete", "name": "...", "opts": {...}}` changes one.

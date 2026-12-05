@@ -393,6 +393,120 @@ class ProjectMap(unittest.TestCase):
             self.assertIn("lib/util.py", r["text"])
 
 
+class Autopilot(unittest.TestCase):
+    """The local model suggests settings; everything it says is validated."""
+
+    GOOD = ('{"shape": "four_gate", "small_model": false, "addons": ["loop_guard"], '
+            '"plain": "off", "format": "markdown", "why": {"shape": "new feature", '
+            '"addons": {"loop_guard": "long build"}, "plain": "default", "format": "default"}}')
+
+    def test_every_option_has_guidance(self):
+        ids = set(S.SHAPES) | set(S.ADDONS) | set(S.PLAIN_LEVELS) | set(S.FORMATS)
+        self.assertEqual(ids - set(S.AUTOPILOT_WHEN), set())
+        system = S.autopilot_system()
+        for k in list(S.SHAPES) + list(S.ADDONS):
+            self.assertIn(f"- {k}:", system)
+
+    def test_parse_valid_with_noise_around_it(self):
+        for text in (self.GOOD, "```json\n" + self.GOOD + "\n```", "<think>x</think>" + self.GOOD,
+                     "Here you go: " + self.GOOD + " Done."):
+            r = S.parse_autopilot(text)
+            self.assertEqual(r["opts"], {"shape": "four_gate", "small_model": False,
+                                         "addons": ["loop_guard"], "plain": "off",
+                                         "format": "markdown"})
+            self.assertEqual(r["why"]["addons"], {"loop_guard": "long build"})
+            self.assertEqual(r["dropped"], [])
+
+    def test_parse_drops_what_does_not_fit(self):
+        r = S.parse_autopilot('{"shape": "single", "small_model": true, '
+                              '"addons": ["plan_wait", "evil", 3, "verify"], "plain": "loud", '
+                              '"format": "xml", "why": {"shape": 5, "addons": ["x"], '
+                              '"plain": "a\\u0000b"}}')
+        self.assertEqual(r["opts"]["shape"], "single")
+        self.assertFalse(r["opts"]["small_model"])          # only for stages
+        self.assertEqual(r["opts"]["addons"], ["verify"])
+        self.assertEqual(r["opts"]["plain"], "off")
+        self.assertEqual(r["opts"]["format"], "xml")
+        self.assertEqual(r["dropped"], ["plan_wait", "evil", "3", "plain=loud"])
+        self.assertEqual(r["why"]["shape"], "")
+        self.assertEqual(r["why"]["plain"], "a b")
+        self.assertEqual(r["why"]["addons"], {"verify": ""})
+
+    def test_parse_rejects_unusable_answers(self):
+        for bad in ("", "no json here", "{not json}", '["a"]', '{"shape": "bogus"}',
+                    '{"addons": ["verify"]}'):
+            with self.assertRaises(ValueError):
+                S.parse_autopilot(bad)
+
+    def run_ap(self, content=None, error=None, model="local-model"):
+        sent = {}
+
+        class Resp:
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self, n=-1):
+                return json.dumps({"choices": [{"message": {"content": content}}]}).encode()
+
+        def fake(req, timeout=0):
+            sent["url"] = req.full_url
+            sent["body"] = json.loads(req.data)
+            sent["timeout"] = timeout
+            if error:
+                raise error
+            return Resp()
+
+        with mock.patch("urllib.request.urlopen", fake), \
+                mock.patch.object(server, "SPARK_VLLM_MODEL", model):
+            out = server.autopilot("let users share a list", "/srv/x")
+        return out, sent
+
+    def test_endpoint_uses_only_the_local_model_with_thinking_off(self):
+        out, sent = self.run_ap(self.GOOD)
+        self.assertEqual(out["opts"]["shape"], "four_gate")
+        self.assertEqual(sent["url"], server.SPARK_VLLM_URL)
+        self.assertEqual(sent["body"]["model"], "local-model")
+        self.assertEqual(sent["body"]["chat_template_kwargs"], {"enable_thinking": False})
+        self.assertEqual(sent["body"]["temperature"], 0)
+        self.assertIn("Project folder selected: yes", sent["body"]["messages"][1]["content"])
+        self.assertEqual(sent["timeout"], server.AUTOPILOT_TIMEOUT)
+
+    def test_endpoint_failures_change_nothing(self):
+        out, sent = self.run_ap(model="")
+        self.assertIn("PROMPTX_SPARK_VLLM_MODEL", out["error"])
+        self.assertEqual(sent, {})                          # no call made at all
+        self.assertIn("unchanged", self.run_ap("sorry, no idea")[0]["error"])
+        import urllib.error
+        self.assertIn("Cannot reach", self.run_ap(error=urllib.error.URLError("down"))[0]["error"])
+        self.assertIn("unexpected", self.run_ap(error=ValueError("bad"))[0]["error"])
+        with mock.patch.object(server, "SPARK_VLLM_MODEL", "m"):
+            self.assertIn("Type your request", server.autopilot("   ", "")["error"])
+
+    def test_endpoint_survives_odd_replies(self):
+        """Every bad reply returns {"error"}; none raises."""
+        import http.client
+        import urllib.error
+        deep = "[" * 100000 + "]" * 100000
+        for content in (["a", "b"], 7, {"shape": "single"}, True, None, deep,
+                        '{"shape": "single", "x": ' + deep + '}'):
+            with self.subTest(content=str(content)[:30]):
+                self.assertIn("error", self.run_ap(content)[0])
+        self.assertIn("large", self.run_ap("x" * (server.AUTOPILOT_MAX_BYTES + 10))[0]["error"])
+        for err in (urllib.error.HTTPError("u", 500, "x", {}, None),
+                    http.client.BadStatusLine("garbage"), RecursionError()):
+            with self.subTest(err=type(err).__name__):
+                self.assertIn("error", self.run_ap(error=err)[0])
+
+    def test_button_only_with_a_local_model(self):
+        with mock.patch.object(server, "SPARK_VLLM_MODEL", ""):
+            self.assertIn("const AUTOPILOT=false;", server.render_page())
+        with mock.patch.object(server, "SPARK_VLLM_MODEL", "m"):
+            self.assertIn("const AUTOPILOT=true;", server.render_page())
+
+
 class ExpandWiring(unittest.TestCase):
     """server.expand sends the composed prompt; no network."""
 

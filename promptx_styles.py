@@ -512,6 +512,126 @@ def guide(o):
             "length": f"Typical length: {length} (measured on Qwen, no add-ons)"}
 
 
+# ---------------------------------------------------------------------------
+# autopilot (0.9.0): the local model suggests a configuration for a request
+# ---------------------------------------------------------------------------
+
+# When each option fits, for the model that suggests a configuration. Kept
+# next to the options so a new shape or add-on cannot be added without one.
+AUTOPILOT_WHEN = {
+    "work_order": "one clear code change for a capable coding agent (Claude, GPT, a large model). "
+                  "The default for most coding tasks.",
+    "stages": "a long change across several files, or an executor that is a small local model "
+              "and loses track of long instructions.",
+    "single": "a question or one artifact for a chat model with no tools: a function, a regex, "
+              "a query, an explanation.",
+    "requirements": "the user wants a specification, requirements or acceptance criteria to "
+                    "review or hand off, not the work itself.",
+    "four_gate": "a real feature to plan before building: new screens, endpoints, data, or "
+                 "changes across several modules. Not for small fixes.",
+    "fix_writing": "the user only wants their own text corrected (an email, a message, a "
+                   "paragraph). Not a task to carry out.",
+    "image": "a picture, logo, icon or illustration to generate.",
+    "verify": "the user asks for an analysis, a comparison or a decision where a wrong "
+              "assumption would be costly. Not for routine coding tasks.",
+    "cot": "tricky logic, math or step-by-step reasoning for a model without built-in thinking.",
+    "plan_wait": "a risky change (deleting, migrating, a refactor across many files) that the "
+                 "user should approve before anything is edited.",
+    "test_first": "a bug fix or a logic change in code that has, or should have, tests.",
+    "loop_guard": "an agent that runs commands or tools for many steps, especially a small or "
+                  "local model, or a large build.",
+    "ask_first": "the request is ambiguous or misses details the work depends on.",
+    "self_review": "the result has several explicit requirements to check off.",
+    "alternatives": "an open design choice with several reasonable approaches.",
+    "fact_check": "the answer will contain factual claims: versions, APIs, dates, names.",
+    "off": "the default.",
+    "pragmatic": "the executor is a small model, or the user wants terse, plain instructions.",
+    "strict": "a small model following a procedure step by step.",
+    "markdown": "the default.",
+    "xml": "the target is Claude, or the user mentions XML or tags.",
+    "plain": "the result will be pasted where markdown does not render.",
+}
+
+
+def autopilot_system():
+    """Instructions for the model that suggests a configuration."""
+    def rows(table, ids):
+        return "\n".join(f"- {k}: {table[k]['label']}. Use when {AUTOPILOT_WHEN[k]}" for k in ids)
+    fits = "\n".join(f"- {k}: {', '.join(ADDONS[k]['shapes'])}" for k in ADDONS)
+    return f"""You choose prompt settings for promptx. You do NOT answer or carry out the request. You only choose settings for it.
+
+SHAPES (choose exactly one):
+{rows(SHAPES, SHAPES)}
+
+ADD-ONS (choose 0 to 3, only ones that clearly help; most requests need 0 or 1):
+{rows(ADDONS, ADDONS)}
+
+Add-ons allowed per shape:
+{fits}
+
+LANGUAGE (plain): off, pragmatic or strict. off: {AUTOPILOT_WHEN['off']} pragmatic: {AUTOPILOT_WHEN['pragmatic']} strict: {AUTOPILOT_WHEN['strict']}
+FORMAT: markdown, xml or plain. markdown: {AUTOPILOT_WHEN['markdown']} xml: {AUTOPILOT_WHEN['xml']} plain: {AUTOPILOT_WHEN['plain']}
+small_model: true only with shape "stages" and only if the user says the executor is a small local model (about 2B, for example MiniCPM).
+If the request is too vague to tell what is wanted (for example "make it better"), choose work_order with the add-on ask_first.
+
+Reply with ONLY this JSON object, no other text:
+{{"shape": "<id>", "small_model": false, "addons": ["<id>"], "plain": "off", "format": "markdown",
+ "why": {{"shape": "<one short reason>", "addons": {{"<id>": "<one short reason>"}}, "plain": "<one short reason>", "format": "<one short reason>"}}}}
+Each reason is under 12 words and refers to the request."""
+
+
+def autopilot_user(request, has_project):
+    return (f"Project folder selected: {'yes' if has_project else 'no'}\n\n"
+            f"Request:\n{request}")
+
+
+def _reason(v):
+    if not isinstance(v, str):
+        return ""
+    v = re.sub(r"[\x00-\x1f\x7f]+", " ", v).strip()
+    return v[:200]
+
+
+def parse_autopilot(text):
+    """The model's suggestion, validated. Returns {"opts", "why", "dropped"}.
+    Raises ValueError when there is no usable JSON or no known shape.
+    Everything goes through normalize(): an unknown shape is an error, an
+    unknown or unfitting add-on, language or format is dropped and named."""
+    if text is None:
+        text = ""
+    if not isinstance(text, str):
+        raise ValueError("the local model's answer was not text")
+    text = text.strip()
+    for m in ("</think>", "</thinking>"):
+        if m in text:
+            text = text.split(m)[-1].strip()
+    start, end = text.find("{"), text.rfind("}")
+    if start == -1 or end <= start:
+        raise ValueError("the local model did not return a JSON object")
+    try:
+        raw = json.loads(text[start:end + 1])
+    except json.JSONDecodeError as e:
+        raise ValueError(f"the local model returned invalid JSON ({e.msg})") from None
+    except RecursionError:
+        raise ValueError("the local model returned JSON nested too deeply") from None
+    if not isinstance(raw, dict) or raw.get("shape") not in SHAPES:
+        raise ValueError("the local model did not name a known shape")
+    adds = raw.get("addons") if isinstance(raw.get("addons"), list) else []
+    o = normalize({"shape": raw["shape"], "small_model": raw.get("small_model") is True,
+                   "addons": adds, "plain": raw.get("plain"), "format": raw.get("format")})
+    dropped = [str(a)[:40] for a in adds if a not in o["addons"]]
+    for k in ("plain", "format"):
+        if raw.get(k) not in (None, o[k]):
+            dropped.append(f"{k}={str(raw.get(k))[:20]}")
+    why_raw = raw.get("why") if isinstance(raw.get("why"), dict) else {}
+    add_why = why_raw.get("addons") if isinstance(why_raw.get("addons"), dict) else {}
+    why = {"shape": _reason(why_raw.get("shape")),
+           "addons": {a: _reason(add_why.get(a)) for a in o["addons"]},
+           "plain": _reason(why_raw.get("plain")), "format": _reason(why_raw.get("format"))}
+    opts = {k: o[k] for k in ("shape", "small_model", "addons", "plain", "format")}
+    return {"opts": opts, "why": why, "dropped": dropped}
+
+
 def ui_meta():
     """What the page needs to draw the controls."""
     return {

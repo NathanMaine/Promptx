@@ -48,7 +48,14 @@ your whole network. Python standard library only.
 ## Prompt styles
 
 Pick one style per prompt on the hosted page (step 2), then add any add-ons.
-Each example below is one real run of Qwen3.8 Flash-Next (thinking off) on a
+Not sure which? Type your request and press **Autopilot**: your local model
+suggests a style, add-ons, language and format, with one reason each. It is
+only a suggestion: change anything, or press Undo. Autopilot appears only when
+a local vLLM model is configured, and it never calls a paid API.
+
+![Autopilot's suggestion for a feature request: 4-gate build with Verify first and Ask before guessing, one reason per choice, and an Undo button](docs/img/promptx-autopilot.png)
+
+Each example below is one real run of Qwen3.8 Flash-Next on a
 demo to-do app, December 2026, trimmed for length, with dashes replaced by
 colons.
 
@@ -260,6 +267,15 @@ good at execution and weak at inference, runs it.
 ---
 
 ## What's new
+
+### 0.9.0: Autopilot
+
+Type a request and press **Autopilot**: the local model you already run
+(vLLM) reads it and fills in the style settings, with a reason for each
+choice. It never calls a paid API, runs with thinking off (median 4.1
+seconds on Qwen4-35B-A3B, measured with `scripts/autopilot-report.py`), and
+changes nothing unless its answer is valid.
+Undo puts your previous settings back.
 
 ### 0.8.0: the 4-gate build
 

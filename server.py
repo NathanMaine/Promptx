@@ -11,6 +11,7 @@ All configuration comes from environment variables or a .env file (see
 import argparse
 import html
 import re
+import http.client
 import http.server
 import json
 import os
@@ -443,6 +444,50 @@ def expand(request, model, ctx_dir, opts=None, out=None):
     return text, None
 
 
+AUTOPILOT_TIMEOUT = 60
+AUTOPILOT_MAX_BYTES = 1_000_000   # the answer is a small JSON object
+
+
+def autopilot(request, ctx_dir):
+    """Suggest style settings for a request, using ONLY the local vLLM model
+    (never a paid API). Thinking is always off: this is a quick choice, not
+    an answer. Returns {"opts", "why", "dropped", "seconds", "model"} or
+    {"error"}; on any failure the page leaves the user's settings alone."""
+    if not SPARK_VLLM_MODEL:
+        return {"error": "Autopilot needs a local vLLM model: set PROMPTX_SPARK_VLLM_MODEL."}
+    request = str(request or "").strip()[:4000]
+    if not request:
+        return {"error": "Type your request first."}
+    payload = {"model": SPARK_VLLM_MODEL,
+               "messages": [{"role": "system", "content": promptx_styles.autopilot_system()},
+                            {"role": "user", "content": promptx_styles.autopilot_user(
+                                request, bool(str(ctx_dir or "").strip()))}],
+               "temperature": 0, "max_tokens": 600,
+               "chat_template_kwargs": {"enable_thinking": False}}
+    t0 = time.time()
+    try:
+        req = urllib.request.Request(SPARK_VLLM_URL, json.dumps(payload).encode(),
+                                     {"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=AUTOPILOT_TIMEOUT) as r:
+            body = r.read(AUTOPILOT_MAX_BYTES + 1)
+        if len(body) > AUTOPILOT_MAX_BYTES:
+            return {"error": "The local model sent an unexpectedly large response."}
+        data = json.loads(body)
+        text = data["choices"][0]["message"]["content"]
+    except urllib.error.HTTPError as e:
+        return {"error": f"The local model refused the request (HTTP {e.code})."}
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
+        return {"error": f"Cannot reach the local model at {SPARK_VLLM_URL}: {e}"}
+    except (ValueError, KeyError, IndexError, TypeError, AttributeError, RecursionError):
+        return {"error": "The local model sent an unexpected response."}
+    try:
+        out = promptx_styles.parse_autopilot(text)
+    except ValueError as e:
+        return {"error": f"Autopilot could not use the answer: {e}. Your settings are unchanged."}
+    out.update(seconds=round(time.time() - t0, 1), model=SPARK_VLLM_MODEL)
+    return out
+
+
 def project_map(ctx_dir, mode):
     """The stored index as text: a short summary, or the full structural map
     (the same text the expander reads). Inert data, like deep_context, so it
@@ -690,6 +735,10 @@ details.more{margin-top:10px}details.more summary{cursor:pointer;color:var(--mut
 .ghead{font-size:12px;text-transform:uppercase;letter-spacing:.06em;font-weight:700;color:var(--muted)}
 .gout{margin-top:6px;font-weight:600}
 .guide ul{margin:6px 0 0;padding-left:18px}.guide li{margin-top:3px}
+.apbox{margin:8px 0 4px;background:var(--chip);border:1px solid var(--line);border-radius:10px;
+  padding:10px 12px;font-size:13px}.apbox ul{margin:6px 0 0;padding-left:18px}
+.apbox li{margin-top:3px}.apbox.err{color:#b42318}.apbox .aphead{font-weight:600}
+.apbox button{margin-top:8px}
 .gwarn li{color:#d97706}.glen{color:var(--muted);font-size:12.5px;margin-top:6px}
 .guide pre{margin-top:8px;max-height:320px;overflow:auto;font-size:12px}
 .lint{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
@@ -755,7 +804,9 @@ __BACKLINK__
     <div class="sgrp"><span class="slab">Preset</span><select id="preset"></select>
       <button class="ghost" id="psave">Save as…</button>
       <button class="ghost" id="pdel" hidden>Delete</button>
+      <button class="ghost" id="apgo" hidden title="Your local model reads the request and suggests a shape, add-ons, language and format. Only a suggestion: change anything, or undo.">Autopilot</button>
       <span class="ixstat err" id="pwarn" hidden></span></div>
+    <div class="apbox" id="apbox" hidden></div>
     <div class="sgrp" id="shapes"><span class="slab">Shape</span></div>
     <div class="sdesc" id="shdesc"></div>
     <div class="sgrp" id="addons"><span class="slab">Add-ons</span></div>
@@ -1358,6 +1409,7 @@ drawModel();
 
 /* ---- output styles, presets and the vague-word lint (0.4.0) ---- */
 const STY=__STYLES__;
+const AUTOPILOT=__AUTOPILOT__;
 const SHAPE_LABEL=Object.fromEntries(STY.shapes.map(s=>[s[0],s[1]]));
 function optsFrom(o){return Object.assign({},STY.defaults,o||{},
   {addons:[...((o&&o.addons)||[])]})}
@@ -1424,6 +1476,43 @@ async function loadPresets(sel){
     PRESETS[k].forEach(x=>{const o=document.createElement('option');o.value=k+':'+x.name;
       o.textContent=x.name+(x.version?'  (v'+x.version+')':'');g.appendChild(o)});p.appendChild(g)});
   p.value=sel||'';$('pdel').hidden=!(p.value||'').startsWith('user:')}
+/* ---- Autopilot: the local model suggests settings; the user decides ---- */
+let AP_PREV=null;
+$('apgo').hidden=!AUTOPILOT;
+function apMsg(text,err){const b=$('apbox');b.hidden=false;b.className='apbox'+(err?' err':'');
+  b.textContent=text}
+$('apgo').onclick=async()=>{
+  const req=$('q').value.trim();if(!req){apMsg('Type your request first.',true);return}
+  const b=$('apgo');b.disabled=true;b.textContent='Autopilot…';apMsg('Asking the local model…');
+  try{const j=await (await fetch('/api/autopilot',{method:'POST',
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({request:req,dir:$('dir').value.trim()})})).json();
+    if(j.error){apMsg(j.error,true);return}
+    /* Undo restores only what Autopilot set, so text typed in More since then
+       survives; a second run keeps the settings from before the first one. */
+    const AP_KEYS=['shape','small_model','addons','plain','format'];
+    if(!AP_PREV||$('apbox').hidden){AP_PREV={};AP_KEYS.forEach(k=>AP_PREV[k]=JSON.parse(JSON.stringify(OPTS[k])))}
+    setOpts(Object.assign({},OPTS,j.opts));
+    const box=$('apbox');box.hidden=false;box.className='apbox';box.textContent='';
+    const h=document.createElement('div');h.className='aphead';
+    h.textContent='Autopilot suggestion ('+j.model+', '+j.seconds+'s). Only a suggestion: change anything, or undo.';
+    box.appendChild(h);const ul=document.createElement('ul');
+    const li=t=>{const x=document.createElement('li');x.textContent=t;ul.appendChild(x)};
+    li((SHAPE_LABEL[j.opts.shape]||j.opts.shape)+(j.opts.small_model?' (small model)':'')+
+       (j.why.shape?': '+j.why.shape:''));
+    j.opts.addons.forEach(a=>{const x=STY.addons.find(y=>y[0]===a);
+      li('Add-on '+(x?x[1]:a)+(j.why.addons[a]?': '+j.why.addons[a]:''))});
+    if(!j.opts.addons.length)li('No add-ons');
+    const pl=STY.plain.find(y=>y[0]===j.opts.plain),fm=STY.formats.find(y=>y[0]===j.opts.format);
+    li('Language: '+(pl?pl[1]:j.opts.plain)+(j.why.plain?': '+j.why.plain:''));
+    li('Format: '+(fm?fm[1]:j.opts.format)+(j.why.format?': '+j.why.format:''));
+    if(j.dropped.length)li('Ignored (not available for this shape, or unknown): '+j.dropped.join(', '));
+    box.appendChild(ul);
+    const u=document.createElement('button');u.className='ghost';u.textContent='Undo';
+    u.onclick=()=>{if(AP_PREV)setOpts(Object.assign({},OPTS,AP_PREV));AP_PREV=null;box.hidden=true};
+    box.appendChild(u)}
+  catch(e){apMsg('Autopilot failed: '+e+'. Your settings are unchanged.',true)}
+  finally{b.disabled=false;b.textContent='Autopilot'}};
+
 $('preset').onchange=()=>{const v=$('preset').value;if(!v){$('pdel').hidden=true;return}
   const [k,...n]=v.split(':');const x=(PRESETS[k]||[]).find(y=>y.name===n.join(':'));
   if(x){OPTS=optsFrom(x.opts);localStorage.setItem('px_opts',JSON.stringify(OPTS));drawStyles();lintInput()}
@@ -1558,6 +1647,7 @@ def render_page():
         "__BACKLINK__": (f'<a class="back" href="{html.escape(HOME_URL)}">← Home</a>'
                          if HOME_URL else ""),
         "__STYLES__": _js(promptx_styles.ui_meta()),
+        "__AUTOPILOT__": "true" if SPARK_VLLM_MODEL else "false",
         "__VERSION__": html.escape(VERSION),
     }
     return re.sub("|".join(values), lambda m: values[m.group(0)], PAGE)
@@ -1613,6 +1703,10 @@ class H(http.server.BaseHTTPRequestHandler):
                     {"text": text, "opts": opts, "version": VERSION,
                      "lint": info.get("lint", []), "parts": info.get("parts"),
                      "rules_added": info.get("rules_added", False)})
+            return
+
+        if self.path == "/api/autopilot":
+            self._j(autopilot(p.get("request", ""), p.get("dir", "")))
             return
 
         if self.path == "/api/map":
