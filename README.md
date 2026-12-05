@@ -668,6 +668,7 @@ seconds beats a wrong implementation you catch in an hour.
 | [systemd/promptx.service](systemd/promptx.service) | Keeps `server.py` alive across reboots without Docker. |
 | [scripts/add-promptx-tile.sh](scripts/add-promptx-tile.sh) | Adds a promptx tile to a containerized nginx dashboard. |
 | [scripts/autopilot-report.py](scripts/autopilot-report.py) | Runs 12 sample requests through a server's Autopilot and prints each suggestion and its timing. |
+| [scripts/emdash-report.py](scripts/emdash-report.py) | Measures how often a model writes em dashes in work orders, with and without the no-em-dash rule in the system prompt. |
 | [scripts/parity-report.py](scripts/parity-report.py) | Measures how often a browser scan's Python map matches the command line's. |
 | [docs/](docs/) | Full reference, model notes, deployment, prompt design. |
 
