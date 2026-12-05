@@ -234,7 +234,7 @@ Prompt: A cute, round, friendly mascot character for a productivity app, resembl
 
 Add-ons, language levels, formats and the extra fields are described in
 [Output styles](#output-styles-hosted-page) below. The 4-gate build follows
-Dex Horthy's (HumanLayer) software factory workflow.
+the software factory workflow of [Dex Horthy](https://x.com/dexhorthy) ([HumanLayer](https://humanlayer.dev)). See [Credits](#credits).
 
 ---
 
@@ -267,8 +267,8 @@ A new output shape for real features: **4-gate build**. It produces one
 prompt that makes your coding agent decide the product, the architecture and
 the program design in short documents you approve, before any code, and then
 build in thin end-to-end slices. The process text is fixed and added by
-promptx, so a model cannot drop the approval or resume rules. Based on Dex
-Horthy's (HumanLayer) software factory workflow.
+promptx, so a model cannot drop the approval or resume rules. Based on the
+software factory workflow of [Dex Horthy](https://x.com/dexhorthy) ([HumanLayer](https://humanlayer.dev)).
 
 ### 0.7.0: browser scans match the command line
 
@@ -426,7 +426,7 @@ the model** displays the exact system prompt and message.
 | Chained stages | 3 to 6 separate prompts, each making one file or one edit and ending with a "Check:" line. The **small model** switch keeps each stage under 120 words for ~2B models. |
 | Single reply | One self-contained prompt that a chat model answers in one reply, with no tools. |
 | Requirements spec | Numbered "shall" requirements, each with an acceptance check. Numbers the model cannot infer appear as `[TBD: question]`. |
-| 4-gate build | One prompt that runs a feature through four approval gates in your coding agent: Product, Architecture, Program Design, then Vertical Slices. The agent keeps a status file in `docs/plans/<feature>/`, stops for your approval at each gate and after each slice, and resumes from the file in a new session. The model writes the feature, goal, open questions and the real files it will touch; promptx adds the fixed gate process. Trivial requests get a short work order instead. The workflow is Dex Horthy's (HumanLayer). |
+| 4-gate build | One prompt that runs a feature through four approval gates in your coding agent: Product, Architecture, Program Design, then Vertical Slices. The agent keeps a status file in `docs/plans/<feature>/`, stops for your approval at each gate and after each slice, and resumes from the file in a new session. The model writes the feature, goal, open questions and the real files it will touch; promptx adds the fixed gate process. Trivial requests get a short work order instead. The workflow comes from [Dex Horthy](https://x.com/dexhorthy) ([HumanLayer](https://humanlayer.dev)). |
 | Fix my writing | Your text with spelling and grammar fixed. Nothing added. |
 | Image prompt | Labeled lines for an image generator: subject, composition, lighting, camera or medium, style, palette, text, aspect ratio, negative prompt. |
 
@@ -437,7 +437,7 @@ repetition), Ask before guessing, Self-review, Alternative approaches,
 Fact-check list. Add-ons that cannot apply to the chosen shape are disabled.
 
 **Language**: Off, Pragmatic or Strict plain technical English, following
-ASD-STE100-style rules (short sentences, active voice, condition first, one
+[ASD-STE100](https://www.asd-ste100.org/)-style rules (short sentences, active voice, condition first, one
 word per meaning). It is "STE-style": promptx applies the writing rules, not
 the official STE dictionary.
 
@@ -649,6 +649,18 @@ seconds beats a wrong implementation you catch in an hour.
 - [docs/prompt-design.md](docs/prompt-design.md): why the system prompt says what it says, and what happened when it didn't
 - [docs/FIELD-NOTES.md](docs/FIELD-NOTES.md): running log of bugs found in real use, what fixed them, and what is still open
 - [CHANGELOG.md](CHANGELOG.md): every release, with rollback notes
+
+## Credits
+
+These people and documents shaped promptx's prompting directly. Thank you.
+
+| Who / what | What promptx took from it |
+|---|---|
+| [Dex Horthy](https://x.com/dexhorthy), [HumanLayer](https://humanlayer.dev) ([GitHub](https://github.com/humanlayer)) | The **4-gate build** style: Product, Architecture, Program Design and Vertical Slices, with approval at each gate, decisions made in documents before code, and tracer-bullet slices. |
+| [Maciej Dziuba](https://github.com/Maciejdziuba), [The Software Factory Playbook](https://gist.github.com/Maciejdziuba/88890d7e0eeefa5a8738bbe9fd5e20b8) | The write-up of Dex Horthy's workflow that the 4-gate build was built from, from his episode on [David Ondrej's podcast](https://www.youtube.com/@DavidOndrej). promptx uses its own wording. |
+| William M. Wilson (NASA Goddard, Software Assurance Technology Center), [*Writing Effective Requirements Specifications*](https://www.csc.kth.se/utbildning/kth/kurser/DD1363/NASARequirements.html) | The **Requirements spec** style, and the weak-phrase, vague-amount and option-word lists the vague-word lint checks for. |
+| NASA Kennedy Space Center, [*Technical Documentation Style Guide*, KSC-DF-107 Rev F](https://standards.nasa.gov/sites/default/files/standards/KSC/F/0/ksc-df-107_rev_f_07082017.pdf) | The fixed strength words (must/shall, should, will) used in every style, the plain-language rules, and the warning, caution, note order of the Loop guard stop rules. |
+| [ASD-STE100 Simplified Technical English](https://www.asd-ste100.org/) | The Pragmatic and Strict **Language** levels. promptx applies its writing rules, not the official STE dictionary. |
 
 ## License
 
