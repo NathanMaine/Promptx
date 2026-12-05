@@ -40,7 +40,8 @@ promptx does two jobs:
    precise work order, or into another style you pick: a 4-gate build for
    real features, small chained stages for a 2B local model, a requirements
    spec, a single-reply prompt, an image prompt, or just your text with the
-   grammar fixed. See [Prompt styles](#prompt-styles).
+   grammar fixed. Not sure which? **Autopilot** has your local model suggest
+   the settings. See [Prompt styles](#prompt-styles).
 
 It runs as a command-line tool, a local browser page, and a hosted page for
 your whole network. Python standard library only.
@@ -367,6 +368,8 @@ chmod 600 .env
 | Which folders the hosted page may scan | Docker: `PROMPTX_PROJECTS_DIR` (mounted read-only at `/projects`). Without Docker: `PROMPTX_ROOTS`. |
 | Your own list of models in the picker | `PROMPTX_MODELS_FILE`, a JSON list (format in [docs/deployment.md](docs/deployment.md#your-own-model-list)) |
 | A link back to your dashboard | `PROMPTX_HOME_URL` |
+| The **Autopilot** button | `PROMPTX_SPARK_VLLM_URL` and `PROMPTX_SPARK_VLLM_MODEL` (it uses only that local model) |
+| Local models think or not | `PROMPTX_LOCAL_THINKING` = `off` or `on` (unset: the model decides; Qwen4 thinks by default and is about 3x slower) |
 
 Every setting is described in [`.env.example`](.env.example) and
 [docs/documentation.md](docs/documentation.md#configuration).
@@ -433,6 +436,15 @@ Pick a **shape** (one), any **add-ons**, a **language** level and a
 click, what the combination will produce and warns about combinations that
 fight each other or overload a small model. **Show the instructions sent to
 the model** displays the exact system prompt and message.
+
+**Autopilot** (next to Preset) fills all of this in for you. Your local vLLM
+model reads the request and picks a shape, add-ons, language and format, with
+a short reason for each, shown above the options. Change anything you like;
+**Undo** restores what you had, including any text you typed in More
+afterwards. It runs only on your own model (never a paid API), with thinking
+off, and if the model is unreachable or gives an unusable answer your
+settings stay as they were. The button appears only when
+`PROMPTX_SPARK_VLLM_MODEL` is set.
 
 **Shapes**
 
@@ -655,6 +667,8 @@ seconds beats a wrong implementation you catch in an hour.
 | [install.sh](install.sh) | Installer. |
 | [systemd/promptx.service](systemd/promptx.service) | Keeps `server.py` alive across reboots without Docker. |
 | [scripts/add-promptx-tile.sh](scripts/add-promptx-tile.sh) | Adds a promptx tile to a containerized nginx dashboard. |
+| [scripts/autopilot-report.py](scripts/autopilot-report.py) | Runs 12 sample requests through a server's Autopilot and prints each suggestion and its timing. |
+| [scripts/parity-report.py](scripts/parity-report.py) | Measures how often a browser scan's Python map matches the command line's. |
 | [docs/](docs/) | Full reference, model notes, deployment, prompt design. |
 
 ## Docs
