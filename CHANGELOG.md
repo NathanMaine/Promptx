@@ -29,6 +29,9 @@ software factory workflow.
 - Plan, then wait is not offered with this shape: the gates already stop.
 - Typical length on Qwen: about 590 to 720 words, about 450 of them the fixed
   process.
+- README: a **Prompt styles** section near the top, with one real Qwen
+  example of each style on the demo project and a screenshot of the style
+  picker.
 
 ## 0.7.0 - 2026-12-04
 

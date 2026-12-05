@@ -458,6 +458,11 @@ class ExpandWiring(unittest.TestCase):
         self.assertIn("4-GATE BUILD HEADER", system)
         self.assertNotIn("PLAN, THEN WAIT", system)   # the gates already stop for approval
 
+    def test_four_gate_guide_describes_a_per_gate_budget(self):
+        g = S.guide(S.normalize({"shape": "four_gate", "addons": ["loop_guard"]}))
+        self.assertTrue(any("restarts at every gate" in e for e in g["effects"]))
+        self.assertFalse(any("total step budget" in e for e in g["effects"]))
+
     def test_four_gate_trivial_request_stays_a_work_order(self):
         content = "TRIVIAL: no gates needed.\n1. Edit `README.md`: fix the typo."
         self.assertEqual(self.run_expand({"shape": "four_gate"}, content=content)["_text"], content)

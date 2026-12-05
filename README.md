@@ -37,12 +37,204 @@ promptx does two jobs:
    function signatures, docstrings, doc headings) and keeps a compact map, so
    prompts can name files that actually exist.
 2. **Write the prompt.** A fast, cheap model rewrites your request into a
-   precise work order, or into another shape you pick: small chained stages
-   for a 2B local model, a requirements spec, a single-reply prompt, an image
-   prompt, or just your text with the grammar fixed.
+   precise work order, or into another style you pick: a 4-gate build for
+   real features, small chained stages for a 2B local model, a requirements
+   spec, a single-reply prompt, an image prompt, or just your text with the
+   grammar fixed. See [Prompt styles](#prompt-styles).
 
 It runs as a command-line tool, a local browser page, and a hosted page for
 your whole network. Python standard library only.
+
+## Prompt styles
+
+Pick one style per prompt on the hosted page (step 2), then add any add-ons.
+Each example below is one real run of Qwen3.8 Flash-Next (thinking off) on a
+demo to-do app, December 2026, trimmed for length, with dashes replaced by
+colons.
+
+![Step 2 of the hosted page with the 4-gate build style and Loop guard selected, and the panel explaining what the combination does](docs/img/promptx-styles.png)
+
+| Style | Use it when | You get |
+|---|---|---|
+| **Work order** | Your coding agent is capable (Claude, GPT, a large local model) and the task is one clear change. | The files to create or change, the order of steps, a VERIFICATION section that demands raw output, and a Do NOT list. |
+| **Chained stages** | Your coding model is small, or the change is long. Tick **small model** for ~2B models. | 3 to 6 separate prompts you paste one at a time, each making one file or edit and ending with a Check line. |
+| **Single reply** | You are asking a chat model with no tools for one answer: a function, a regex, an explanation. | One self-contained prompt with the deliverable, the constraints, the answer format and a check. |
+| **Requirements spec** | You need a spec to review or hand off, with every requirement testable. | Numbered "shall" requirements, each with a Verify line; numbers the model cannot infer appear as `[TBD: question]`. |
+| **4-gate build** | It is a real feature: new screens, endpoints or data, or a diff too big to review at once. | One prompt that makes your agent settle product, architecture and program design with you, gate by gate, then build in thin slices. Resumable across sessions. |
+| **Fix my writing** | You only want your own text cleaned up. | Your text with spelling and grammar fixed. Nothing added. |
+| **Image prompt** | You want art direction for an image generator. | Labeled lines (subject, composition, lighting, medium, style, palette, text, aspect ratio, negative prompt) and one merged prompt. |
+
+<details><summary><b>Work order</b>: "add due dates to todos" on the demo project</summary>
+
+~~~~text
+READ AS: Add a `due` date field to the `Task` model, persist it, and expose it in the UI.
+
+1. **Modify `app/models.py`**:
+   - Read file first.
+   - Add `due: str = ""` to `Task` dataclass.
+   - Ensure `load_tasks`/`save_tasks` handle this field (JSON serialization).
+
+2. **Modify `app/main.py`**:
+   - Read file first.
+   - Update `add_task` signature to accept `due` (default `""`).
+   - Pass `due` when creating `Task` instances.
+   - Ensure `index()` passes tasks with `due` to template.
+
+3. **Modify `templates/index.html`**:
+   - Read file first.
+   - Add `<span class="due-date">{{ task.due }}</span>` inside task list items.
+
+4. **Modify `static/style.css`**:
+   - Read file first.
+   - Add `.due-date { color: gray; font-size: 0.9em; margin-left: 10px; }`.
+
+5. **Modify `tests/test_models.py`**:
+[... 22 more lines]
+~~~~
+
+</details>
+
+<details><summary><b>Chained stages</b>: "add due dates to todos" on the demo project</summary>
+
+~~~~text
+READ AS: Add a `due` field to the `Task` model, update storage logic, and expose it in the UI.
+
+Use: paste the stages in order, in one chat. If you start a new chat, paste the current file into the slot.
+
+### Stage 1: Update Task Model
+Modify `app/models.py`.
+1. Add `due: str = ""` to the `Task` dataclass.
+2. Ensure `load_tasks` and `save_tasks` handle the new `due` field correctly (JSON serialization).
+3. Read the file first to confirm current structure.
+
+Stop after this stage. Show the full file.
+Check: `cat app/models.py` shows `due` in `Task`.
+
+### Stage 2: Update Routes
+Modify `app/main.py`.
+1. Update `add_task` to accept a `due` argument and pass it to `Task`.
+2. Ensure `index` passes tasks with `due` dates to the template.
+3. Read `app/main.py` first.
+
+Stop after this stage. Show the full file.
+Check: `grep "due" app/main.py` returns matches.
+
+[... 16 more lines]
+~~~~
+
+</details>
+
+<details><summary><b>Single reply</b>: "write a Python function that turns 'tomorrow', 'next friday' or '2026-03-01' into a date"</summary>
+
+~~~~text
+READ AS: Implement a function that parses natural-language date strings ('tomorrow', 'next friday') and ISO date strings ('2026-03-01') into `datetime.date` objects.
+
+**Deliverable:**
+Provide the complete Python code for a single file `date_parser.py`.
+
+**Requirements:**
+1. Define `parse_date(text: str) -> datetime.date`.
+2. It must handle:
+   - `'tomorrow'`: Returns today + 1 day.
+   - `'next friday'`: Returns the date of the next Friday (strictly after today).
+   - `'YYYY-MM-DD'`: Parses ISO format.
+3. Raise `ValueError` for unrecognized formats.
+4. Use only standard library (`datetime`, `re`).
+
+**Format:**
+Output only the code block.
+
+**Verification:**
+Run:
+```python
+from date_parser import parse_date
+import datetime
+[... 5 more lines]
+~~~~
+
+</details>
+
+<details><summary><b>Requirements spec</b>: "users should be able to set reminders on todos" on the demo project</summary>
+
+~~~~text
+READ AS: "Reminders" means a per-task reminder time (datetime) that is stored, displayed, and editable: not a notification system.
+
+R1. The `Task` dataclass in `app/models.py` shall include a `reminder` field of type `str` (ISO 8601 datetime string) with a default of `""`.
+Verify R1: `python3 -c "from app.models import Task; assert Task('x').reminder == ''"`
+
+R2. `load_tasks` and `save_tasks` in `app/models.py` shall serialize/deserialize the `reminder` field via JSON.
+Verify R2: `python3 -c "from app.models import Task, save_tasks, load_tasks; import tempfile, os; p=tempfile.mktemp(); t=Task('a', reminder='2026-01-01T09:00'); save_tasks(p,[t]); assert load_tasks(p)[0].reminder=='2026-01-01T09:00'; os.remove(p)"`
+
+R3. `add_task` in `app/main.py` shall accept a `reminder` parameter and pass it to `Task`.
+Verify R3: `python3 -c "import inspect; from app.main import add_task; assert 'reminder' in inspect.signature(add_task).parameters"`
+
+R4. `templates/index.html` shall display the `reminder` value for each task.
+Verify R4: `grep -q 'reminder' templates/index.html`
+
+R5. `templates/settings.html` shall contain a form field named `reminder` for setting a default reminder time.
+Verify R5: `grep -q 'name="reminder"' templates/settings.html`
+[... 23 more lines]
+~~~~
+
+</details>
+
+<details><summary><b>4-gate build</b>: "let users share a todo list with a teammate" on the demo project</summary>
+
+~~~~text
+Use: paste this whole prompt into your coding agent. It stops at each gate: reply approve, or say what to change. In a new session, paste it again and it resumes from the status file.
+
+READ AS: Implementing a shared list feature where multiple users can view and modify the same task list, likely via a shared identifier or link.
+
+FEATURE: Shared Todo Lists. Folder: docs/plans/shared-todo-lists/
+
+GOAL: Enable users to share their todo list with a teammate. The system must allow a user to generate a shareable link or identifier for their current list. When a teammate accesses this link, they must see the same tasks and be able to add, complete, or modify tasks, with changes reflected for all participants. The implementation must handle concurrent access safely. The existing single-user JSON storage model must be adapted to support multiple distinct lists.
+
+KNOWN CONTEXT:
+- `app/models.py`: Currently stores tasks in a single JSON file. Must be refactored to support multiple lists identified by unique IDs.
+- `app/main.py`: Contains routes for index, add, complete, and settings. Must add routes for sharing and accessing shared lists.
+- `app/settings.py`: Manages user-specific settings. May need extension to store list IDs or sharing preferences.
+- `templates/index.html`: Renders the current single list. Must be updated to handle shared list views.
+- `tests/test_models.py`: Tests current single-list storage. Must be extended to test multi-list operations.
+
+OPEN QUESTIONS:
+1. How is the "current user" identified? Is there a login system, or is the list identified solely by a URL token?
+2. Should the shared link allow editing by default, or should there be a read-only mode option?
+3. How should the JSON storage structure change? (e.g., one file per list, or one file with multiple list objects?)
+4. What is the expected behavior when a shared list is deleted by the owner?
+
+[... then the fixed 4-gate process added by promptx: STATE, APPROVAL RULE, GATE 1 to 4, AFTER EACH SLICE; 17 more lines]
+~~~~
+
+</details>
+
+<details><summary><b>Fix my writing</b>: "the app dont save todos when i close the browser, can u fix it so they stays"</summary>
+
+~~~~text
+The app doesn't save todos when I close the browser. Can you fix it so they stay?
+~~~~
+
+</details>
+
+<details><summary><b>Image prompt</b>: "a friendly mascot for a todo app"</summary>
+
+~~~~text
+Subject: A cute, round, friendly mascot character for a productivity app, resembling a soft, white cloud-like blob with large expressive eyes and a gentle smile, holding a glowing green checkmark icon in one hand and a small clipboard in the other
+Composition: Centered subject, medium shot, character facing forward with a slight tilt to the right, clean negative space around the character for UI integration
+Lighting: Soft, even studio lighting with a subtle rim light from the top left to define edges, no harsh shadows, bright and airy atmosphere
+Medium: 3D render, Pixar-style animation aesthetic, smooth subsurface scattering on skin, high-quality shading
+Style and mood: Approachable, helpful, energetic, trustworthy, minimalist, modern UI design, cheerful
+Color palette: Soft white, pastel blue, mint green, warm yellow accents, clean background
+Text in image: none
+Aspect ratio: 1:1
+Negative prompt: scary, dark, complex background, text, watermark, low resolution, blurry, distorted limbs, extra fingers, aggressive expression
+Prompt: A cute, round, friendly mascot character for a productivity app, resembling a soft, white cloud-like blob with large expressive eyes and a gentle smile, holding a glowing green checkmark icon in one hand and a small clipboard in the other, centered subject, medium shot, character facing forward with a slight tilt to the right, clean negative space, soft, even studio lighting with a subtle rim light from the top left, 3D render, Pixar-style animation aesthetic, smooth subsurface scattering, high-quality shading, approachable, helpful, energetic, trustworthy, minimalist, modern UI design, cheerful, soft white, pastel blue, mint green, warm yellow accents, clean background
+~~~~
+
+</details>
+
+Add-ons, language levels, formats and the extra fields are described in
+[Output styles](#output-styles-hosted-page) below. The 4-gate build follows
+Dex Horthy's (HumanLayer) software factory workflow.
 
 ---
 

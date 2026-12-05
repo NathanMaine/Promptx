@@ -466,6 +466,11 @@ def guide(o):
     if shape not in STANDALONE and not is_default(o):
         eff.append(EFFECT["strength"])
     for a in o["addons"]:
+        if shape == "four_gate" and a == "loop_guard":
+            eff.append("Loop guard: adds STOP RULES. No deleting unnamed files, stop after 3 "
+                       "failures of one step, a step budget that restarts at every gate and "
+                       "every slice, stop on repetition.")
+            continue
         eff.append(IMAGE_EFFECT.get(a, EFFECT[a]) if shape == "image" else EFFECT[a])
     if o["plain"] != "off":
         eff.append(EFFECT[o["plain"]])
