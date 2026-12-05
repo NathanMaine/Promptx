@@ -25,10 +25,10 @@ promptx:  1. Create src/gtm_adapters/gtm_adapter.py: abstract base class
 
 You paste the second thing into your coding agent instead of the first.
 
-![promptx in action: pick an indexed project, type a rough request, choose a preset, expand, and copy one stage at a time](docs/img/promptx-demo.gif)
+![promptx in action: pick an indexed project, view its map, type a rough request, let Autopilot suggest the settings, expand, and copy the result](docs/img/promptx-demo.gif)
 
-*The hosted page with a demo project: the guide explains the chosen options,
-the result comes back as one box per stage, and each box copies with one
+*The hosted page with a demo project: Autopilot suggests the settings with a
+reason for each, the guide explains them, and the result copies with one
 click.*
 
 promptx does two jobs:
