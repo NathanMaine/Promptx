@@ -29,8 +29,8 @@ The model read the error, saw `__init__.py` named in it, and rewrote
 
 The model was not confused about Python. It made a **diagnostic** error: it
 fixed the file the traceback named rather than creating the files that were
-missing. That distinction — the error points at the importer, the fault is in
-the absent importee — is exactly the kind of inference smaller models get
+missing. That distinction (the error points at the importer, the fault is in
+the absent importee) is exactly the kind of inference smaller models get
 wrong, and it is invisible in benchmarks that measure code generation.
 
 The fix is not a better model. It is a request that never left the ambiguity
@@ -46,7 +46,7 @@ open in the first place.
 
 Vague targets are where models substitute convention for fact. Told to update
 "the config," a model writes `config.py` because that is what projects usually
-have — and yours has `settings/base.py`. Now you have two config systems.
+have, and yours has `settings/base.py`. Now you have two config systems.
 
 ### 2. List each module in a package separately
 
@@ -72,7 +72,7 @@ is how one missing file turns into a debugging session.
 
 Without one, "done" means "I stopped generating." With `python -c "import
 src.gtm_adapters"` as the last step, the agent has a definition of done it can
-actually check — and it catches the exact failure above on the first try instead
+actually check, and it catches the exact failure above on the first try instead
 of the tenth.
 
 ### 5. Add a "Do NOT" section
@@ -112,13 +112,13 @@ try to make sense of it. Everything in the output must be executable.
 
 This one came from a real miss. Asked to *"review and analyze the platform end
 to end and make sure there is 100% coverage,"* promptx produced a confident,
-well-structured spec — for writing a test file. It had chosen *test* coverage,
+well-structured spec for writing a test file. It had chosen *test* coverage,
 and it had done so from a list of filenames, having read no code at all.
 
 Two distinct problems, and the clause addresses the more dangerous one:
 
-- **Ambiguity** — "coverage" has several meanings, and it picked one silently.
-- **Hallucinated findings** — it was one step from asserting things about code
+- **Ambiguity:** "coverage" has several meanings, and it picked one silently.
+- **Hallucinated findings:** it was one step from asserting things about code
   it had never seen.
 
 The clause fixes the second. The first is unfixable from inside the prompt: a
@@ -133,7 +133,7 @@ coding agent can open files. promptx cannot. Ask the one that can.
 ## Temperature 0.3
 
 You want the same request to produce the same shape every time. Consistency of
-format is the deliverable; creative variety is a defect. Low but not zero —
+format is the deliverable; creative variety is a defect. Low but not zero;
 zero makes the phrasing stilted without making the structure more reliable.
 
 ---
@@ -142,14 +142,14 @@ zero makes the phrasing stilted without making the structure more reliable.
 
 **Ambiguity resolution.** promptx commits to one reading, confidently, with no
 signal that it chose. A version that surfaced *"this could mean test coverage or
-feature coverage — which?"* would be strictly better, and it does not exist yet.
+feature coverage; which?"* would be strictly better, and it does not exist yet.
 
 **Contents.** Everything here is inference from filenames. Sending file contents
-would fix the audit case and cost real tokens — the tradeoff has not been made.
+would fix the audit case and cost real tokens, and the tradeoff has not been made.
 
 **The 120-file cap.** Past it the tree is truncated alphabetically, so the
 expander may "notice" a missing file that was simply cut off. On large repos,
 point `-c` at a subdirectory.
 
-Improvements welcome — the system prompt is the whole product, and it is
+Improvements welcome: the system prompt is the whole product, and it is
 fourteen lines.

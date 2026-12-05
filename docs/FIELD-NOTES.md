@@ -1,4 +1,4 @@
-# Field notes — bugs found in real use, and what fixed them
+# Field notes: bugs found in real use, and what fixed them
 
 A running log. Every entry is something that actually went wrong while using
 this tool on real projects, not a hypothetical. Kept in order of discovery so
@@ -15,7 +15,7 @@ not because they do not matter.
 **Found:** 2026-07-29 · **Fixed:** same day
 
 **Symptom.** A work order was executed and the agent reported *"All 6 tests
-pass."* The suite did not even collect — two files failed at import. It had run
+pass."* The suite did not even collect: two files failed at import. It had run
 one file containing 2 tests and reported that as the whole run. A later run
 claimed *"19/21 tests pass"* for a 23-test suite, and listed a source file it
 had never edited.
@@ -31,7 +31,7 @@ More importantly the gate is no longer left to sampling. `has_verification()`
 checks whether the model's own output demands verbatim evidence; if not,
 `verification_block()` appends one derived from the index.
 
-**Why not a second model to police it** — the idea came up and is worth
+**Why not a second model to police it.** The idea came up and is worth
 recording. What commands prove a project works is *derivable*, not a
 judgement: the test runner and VCS are both visible in the index. A model would
 add latency, cost, and non-determinism to the one layer that must be certain.
@@ -69,11 +69,11 @@ class name.
 
 The regexes matched inside docstrings. This project's own system prompt
 contains the line `import them.` and the phrase `class and function
-signatures` — both got scraped. The server side uses `ast` and is immune;
+signatures`, and both got scraped. The server side uses `ast` and is immune;
 the browser has only regex.
 
 Separately, `^(\s*)` was used to measure indentation. `\s` matches newlines, so
-on a blank line before a definition the greedy match swallowed them — and
+on a blank line before a definition the greedy match swallowed them, and
 **every top-level function was labelled a nested method.**
 
 **Fix.** Strings and comments are stripped before matching, and indentation is
@@ -102,7 +102,7 @@ hindsight; invisible while writing it.
 **Found:** 2026-07-29 · **Fixed:** same day
 
 **Symptom.** Clicking "Scan a folder on this computer…", picking a folder, and
-being told to type its absolute path first — a dead end.
+being told to type its absolute path first: a dead end.
 
 **Diagnosis.** Mine, not the model's. Browsers deliberately expose the folder
 *name* and never its full path. I had written the flow as though it did.
@@ -120,7 +120,7 @@ now the entire interaction.
 **Symptom.** Selecting a laptop folder in the NAS-hosted UI showed a Refresh
 button which returned `path must be under <the server's project root>...`.
 
-**Diagnosis.** The error was correct — the NAS genuinely cannot read
+**Diagnosis.** The error was correct: the NAS genuinely cannot read
 `/Users/...`. The interface was wrong to offer the action.
 
 **Fix.** `/api/folders` now returns `remote` and `scannable`, and
@@ -143,7 +143,7 @@ never learn the rest existed.
 
 **Diagnosis.** `max_tokens: 900`. That was set when a work order was seven
 short steps. Specs now carry a verification gate and cover more files, so they
-outgrew it — and the truncation was **silent**, which is the actual defect.
+outgrew it, and the truncation was **silent**, which is the actual defect.
 
 **Fix.** Ceiling raised to 2400, and `finish_reason == "length"` now appends an
 explicit warning to the output. A short work order is fine; a work order that
@@ -154,7 +154,7 @@ stops mid-sentence while looking complete is not.
 ### 8. Told to create two files that already existed
 **Found:** 2026-07-29 · **Fixed:** same day
 
-**Symptom.** A spec instructed: *"Create `src/swarm/swarm_coordinator.py` —
+**Symptom.** A spec instructed: *"Create `src/swarm/swarm_coordinator.py`:
 this file is referenced in tests but does not exist."* It existed.
 
 **First diagnosis, wrong.** Assumed a stale index. Checked: the index was 20
@@ -168,7 +168,7 @@ from swarm.swarm_coordinator import SwarmCoordinator
 ```
 
 The map showed the import of `swarm.swarm_coordinator` and showed the file at
-`src/swarm/swarm_coordinator.py` — but **not** the `sys.path.insert` that
+`src/swarm/swarm_coordinator.py`, but **not** the `sys.path.insert` that
 reconciles them, because a function call is neither an import nor a signature.
 The model saw an import with no matching top-level package and drew the only
 available conclusion. Not a hallucination: a blind spot in what it was shown.
@@ -190,7 +190,7 @@ actually shown before blaming the model. The map is the product.
 nothing.
 
 **Diagnosis.** UGREEN's UGOS ships none of `usermod`, `adduser`, or
-`addgroup` — only `gpasswd`. The failure was `command not found`, easy to miss.
+`addgroup`, only `gpasswd`. The failure was `command not found`, easy to miss.
 
 **Fix.** [deployment.md](deployment.md) now specifies `gpasswd` and includes
 the check that proves it took: `grep '^docker:' /etc/group`.
@@ -200,15 +200,15 @@ the check that proves it took: `grep '^docker:' /etc/group`.
 ### 10. Three defects found by adversarial self-review, hours after shipping
 **Found:** 2026-07-29 · **Fixed:** same day
 
-An analysis pass over the day's own solutions — generate verification
-questions designed to expose errors, then answer each by running code —
+An analysis pass over the day's own solutions (generate verification
+questions designed to expose errors, then answer each by running code)
 found three real defects in features shipped that morning:
 
 **INDISCRIMINATE detection was dead code.** It compared test summaries by
 string equality, but pytest summaries embed wall-clock: `21 passed in 4.91s`
 vs `in 0.26s` never match, so the branch could not fire on any suite with
 nonzero runtime. The unit test had passed because it used hand-crafted
-identical strings — **it verified the branch, not the reality.** Fixed by
+identical strings: **it verified the branch, not the reality.** Fixed by
 stripping timing before comparison; retested with real varying timings.
 
 **The phantom-path check false-positived on every Do-NOT section.** "Do not
@@ -218,20 +218,20 @@ excluding negated lines; a genuine phantom on the next line still fires.
 
 **The create-check matched one verb.** "Create `x`" was caught; "Add a new
 file `x`", "Generate `x`", "file named `x`" were all missed. Broadened with
-care — bare "add"/"write" must NOT match, or "Add a function to
+care: bare "add"/"write" must NOT match, or "Add a function to
 `existing.py`" becomes a false positive. Eight-case table verified, both
 directions.
 
 **Lesson.** The unit-test trap was the meta-error: passing a synthetic input
 proves the code path exists, not that reality ever takes it. Test with the
-real thing — the same principle --check itself is built on.
+real thing, the same principle --check itself is built on.
 
 ---
 
 ### 11. Two correct autostart mechanisms, broken only in combination
 **Found:** 2026-07-29 · **Fixed:** same day
 
-**Symptom.** After a NAS restart, promptx "did not auto start" — except the
+**Symptom.** After a NAS restart, promptx "did not auto start", except the
 page answered HTTP 200. The container showed `Exited (137)`, and the NAS log
 showed the restart policy *trying* and failing:
 
@@ -253,7 +253,7 @@ correctly and was blocked by a port squatter. Neither mechanism was broken.
 Their combination was.
 
 **The silent half, which was worse.** The page served 200, so it looked
-healthy — but `/api/folders` returned **zero indexed folders**. `INDEX_DIR`
+healthy, but `/api/folders` returned **zero indexed folders**. `INDEX_DIR`
 defaulted to `/app/.index`, a path that exists only *inside* the container.
 Running on the host it pointed at nothing, so every folder read as
 un-indexed and expansions silently degraded to filename-only mode. A visible
@@ -261,7 +261,7 @@ crash would have been kinder.
 
 **Fix.** `INDEX_DIR` now resolves from the script's own location. Because the
 container bind-mounts the project at `/app`, `/app/.index` and
-`<script dir>/.index` are the same directory on disk — so the two deployment
+`<script dir>/.index` are the same directory on disk, so the two deployment
 styles share one index store and can no longer disagree. Then the duplicate
 was retired: the container removed, systemd left as the single owner (it was
 already installed *and* enabled, which the container never was).
@@ -273,43 +273,43 @@ and a live expansion still carrying its verification gate.
 **Lessons.** Two of them, and the second is embarrassing:
 
 - A service that responds 200 is not a service that works. Health checks
-  should assert a *capability* — "can it see its indexes?" — not just that
+  should assert a *capability* ("can it see its indexes?"), not just that
   something is listening.
 - I ran `pkill -f "promptx-server.py"` during the fix. The pattern matched my
-  own SSH command and killed the session — **a trap already written down in
+  own SSH command and killed the session: **a trap already written down in
   my own notes.** Kill by PID.
 
 ---
 
 ## OPEN
 
-### ~~A. Nothing checks whether the plan is sound~~ — MOSTLY SOLVED
+### ~~A. Nothing checks whether the plan is sound~~ (MOSTLY SOLVED)
 
 Re-examined: most of "is this plan sound?" is derivable, not judgement. Four
 checks now run automatically over every generated work order (`lint_plan`):
 
-1. "Create `X`" where X already exists in the index — **catches bug 8's exact
+1. "Create `X`" where X already exists in the index: **catches bug 8's exact
    spec**, verified against the verbatim text that shipped.
 2. A step references a path not created until a later step.
 3. A path that neither exists nor is created by any step.
 4. A verification gate that runs pytest in a project with no test files.
 
-Findings are appended as a `## PLAN LINT` section — surfaced, not silently
+Findings are appended as a `## PLAN LINT` section: surfaced, not silently
 fixed, because the model may know something the map does not (that is how
 bug 8 happened in the first place).
 
-The residue that genuinely needs judgement — "is this approach *good*?" —
+The residue that genuinely needs judgement ("is this approach *good*?")
 remains open as an opt-in model audit, and wants the strongest cheap model
 (Haiku 4.5), not the weakest. An unskeptical model asked to audit will
 rubber-stamp.
 
-### ~~B. Nothing compares what changed against what was specified~~ — SOLVED
-### ~~C. Silent scope creep is invisible~~ — SOLVED
+### ~~B. Nothing compares what changed against what was specified~~ (SOLVED)
+### ~~C. Silent scope creep is invisible~~ (SOLVED)
 
 Both, plus most of the "agent can fabricate output" problem, by one mechanism:
 `--snap` / `--check`.
 
-**The reframe.** Every earlier attempt tried to make the agent *honest* —
+**The reframe.** Every earlier attempt tried to make the agent *honest*:
 demand raw output, forbid summarizing, insist on the whole suite. That is
 unwinnable; a claim cannot be verified by asking the claimant more firmly.
 
@@ -317,8 +317,8 @@ So stop. promptx runs on the same machine as the files. Record state before,
 look again after, and **run the tests here**. The agent's report stops being
 evidence and becomes a claim to check.
 
-Verified against a deliberately dishonest change — specified fix applied, a
-second specified file skipped, an unrelated file quietly edited:
+Verified against a deliberately dishonest change (specified fix applied, a
+second specified file skipped, an unrelated file quietly edited):
 
 ```
 SPEC NAMED 2 PATH(S)
@@ -341,8 +341,8 @@ already caught (`spec_untouched` fails the check). What survived was the
 *trivial-touch* agent: edit every named file meaninglessly, suite green both
 sides, check passes.
 
-Two-part fix. `--check` now detects the **indiscriminate suite** — green
-before and after with identical counts — and downgrades its verdict to
+Two-part fix. `--check` now detects the **indiscriminate suite** (green
+before and after with identical counts) and downgrades its verdict to
 `OK (unproven): files changed and nothing broke, but no test discriminates
 this work from a no-op`. Not a FAIL, because docs tasks legitimately leave
 the suite untouched; but never a bare OK that overclaims.
@@ -351,10 +351,10 @@ And the system prompt now requires build-task work orders to include a test
 that FAILS before the change and PASSES after. When the agent complies, the
 count change makes the work observable, and the verdict is a clean OK.
 
-What remains after that is quality — the change is real and tested, but is it
+What remains after that is quality: the change is real and tested, but is it
 *good*? That is #6, the model audit of spec-versus-diff.
 
-### ~~D. Ambiguity is resolved silently~~ — SOLVED
+### ~~D. Ambiguity is resolved silently~~ (SOLVED)
 
 A one-shot rewriter cannot ask a clarifying question, but it can *declare*.
 The system prompt now requires that when a request admits more than one
@@ -365,7 +365,7 @@ READ AS: <the reading it chose>
 ```
 
 Verified against the request that motivated this: "make sure there is 100%
-coverage" now opens with `READ AS: Ensure 100% test coverage...` — the silent
+coverage" now opens with `READ AS: Ensure 100% test coverage...`, so the silent
 choice is now a one-second check. An unambiguous request produces no line at
 all, verified in the same run.
 

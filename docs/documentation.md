@@ -1,4 +1,4 @@
-# promptx — complete reference
+# promptx: complete reference
 
 Three programs share one idea and one system prompt:
 
@@ -6,7 +6,7 @@ Three programs share one idea and one system prompt:
 |---|---|---|
 | `main.py` | `promptx` | Command line. Clipboard, piping, `-x` to execute. |
 | `web.py` | `promptx-web` | Local browser UI. Opens a tab on localhost. |
-| `server.py` | — | Hosted version for a NAS or server. Model descriptions, history, LAN access. |
+| `server.py` | (none) | Hosted version for a NAS or server. Model descriptions, history, LAN access. |
 
 All three are Python 3.9+ standard library only. No pip, no venv, no lockfile.
 That constraint is deliberate: `server.py` has to run on a NAS whose Python you
@@ -46,7 +46,7 @@ install can only see the filesystem of the machine it runs on.**
 | Local (`promptx`, `promptx-web`) | your own terminal / `localhost:7331` | your laptop's filesystem |
 | Hosted (`server.py`) | `http://<server>:7331` from any device | folders under the configured project roots on that host |
 
-The hosted UI's project-folder field is not a file picker for your computer —
+The hosted UI's project-folder field is not a file picker for your computer:
 it takes an absolute path **on the server**, and rejects anything outside
 the project roots (`PROMPTX_ROOTS`, or `/projects` in Docker). Typing
 `/Users/you/myproject` into the hosted page will not work, because that path
@@ -66,13 +66,13 @@ own code.
 So: hosted copy for projects that live on the server, and for reaching promptx
 from a phone or a machine with nothing installed. Local copy for whatever you
 are actually coding on. Leaving the folder blank works in either, and gets you
-generic invented paths — fine for a quick one-liner, wrong for real work.
+generic invented paths: fine for a quick one-liner, wrong for real work.
 
 ### `-c` is the flag that matters
 
 Without it, the expander is guessing at your project layout, and it guesses
 *confidently*. It will produce `src/services/auth_service.py` because that is
-what such a project usually looks like — not because you have one.
+what such a project usually looks like, not because you have one.
 
 With `-c .`, it gets the real tree and names real paths. It also gains the
 ability to notice that something is missing, which is the whole point:
@@ -85,7 +85,7 @@ That single sentence is what breaks the loop described in the README.
 ### What `-c` actually sends
 
 `repo_context()` walks the directory with `rglob`, sorts the results, and sends
-**relative paths only** — no file contents, ever. It caps at 120 files and
+**relative paths only**, no file contents, ever. It caps at 120 files and
 appends `... (truncated)` past that.
 
 Skipped directories: `.git`, `node_modules`, `__pycache__`, `.venv`, `venv`,
@@ -93,7 +93,7 @@ Skipped directories: `.git`, `node_modules`, `__pycache__`, `.venv`, `venv`,
 `.ruff_cache`.
 
 **The 120-file cap is a real limitation on large repos.** Past it, the expander
-sees an alphabetical prefix of your tree and nothing else — so it may "notice"
+sees an alphabetical prefix of your tree and nothing else, so it may "notice"
 that a file is missing when it simply got truncated away. On a big monorepo,
 point `-c` at the subdirectory you are working in rather than the root.
 
@@ -179,7 +179,7 @@ shape, `parts` is `{"intro", "stages": [{"n", "title", "text"}], "rules",
 
 **`POST /api/map`** with `{"dir": "...", "mode": "summary" | "full"}` returns
 `{"text", "mode", "file_count"}` for an indexed folder, or `{"error"}`. Both come
-back as HTTP 200 — check for the `error` key, not the status code.
+back as HTTP 200, so check for the `error` key, not the status code.
 
 `model` accepts any id from the `MODELS` table, plus the sentinel `__local__`
 which routes to `PROMPTX_SPARK_URL` instead of OpenRouter.
@@ -233,7 +233,7 @@ endpoint and a directory listing of the server.
 ## The structural index
 
 Filenames alone cannot support a question about what the code *says*. A good
-model will refuse those outright — correctly. The index removes that limit
+model will refuse those outright, correctly. The index removes that limit
 without sending source.
 
 ### What it stores
@@ -246,12 +246,12 @@ Per file, from `promptx_index.py`:
 | JS / TS | imports and requires, exported functions, classes, arrow consts |
 | Markdown / rst / txt | heading outline, first line of body, word count |
 | Go, Rust, Java, C, Ruby, … | top-level `func` / `fn` / `class` / `struct` / `type` declarations |
-| JSON / YAML / TOML / ini | **top-level key names only — never values**, because those hold secrets |
+| JSON / YAML / TOML / ini | **top-level key names only, never values**, because those hold secrets |
 | anything else | path and size |
 
 Roughly 50 tokens per file against ~4,000 for full source. A 14-file project
 renders to about 1,700 tokens. The render is capped at 240,000 characters
-(~60K tokens) and 2,000 files by default — both configurable via
+(~60K tokens) and 2,000 files by default, both configurable via
 `PROMPTX_MAX_RENDER_CHARS` and `PROMPTX_MAX_FILES` for huge repos paired with
 a 1M-context expander. Documentation is emitted before code so doc outlines
 survive truncation.
@@ -265,8 +265,8 @@ One JSON file per indexed folder, named by a hash of its absolute path:
 
 Refresh is incremental. A file whose size **and** mtime match the cached entry
 is reused untouched, so re-scanning after editing two files parses two files.
-`force=True` on the API (not exposed as a CLI flag) re-parses everything —
-needed only if the extractor itself changed.
+`force=True` on the API (not exposed as a CLI flag) re-parses everything;
+it is needed only if the extractor itself changed.
 
 ### Two prompts, not one
 
@@ -276,7 +276,7 @@ than appending to it. Both at once is a contradiction, and a model given
 contradictory instructions hedges instead of committing.
 
 `SYSTEM_DEEP` keeps a narrower honesty rule: it may say which files are
-relevant, what is missing, and what is inconsistent between docs and code — but
+relevant, what is missing, and what is inconsistent between docs and code, but
 it may not assert what a function *body* does beyond what the signature and
 docstring show, and must instruct the agent to read that specific file first.
 
@@ -287,12 +287,12 @@ docstring show, and must instruct the agent to read that specific file first.
 | `POST /api/scan` `{dir, force}` | Index a folder **on the server**. Goes through `safe_root`. |
 | `POST /api/index` `{root, files, …}` | Store an index built elsewhere. See below. |
 | `GET /api/folders` | Pickable folders, each flagged indexed or not. |
-| `GET /api/version` | The running promptx version — check it after updating the NAS without opening the UI. |
+| `GET /api/version` | The running promptx version. Check it after updating the NAS without opening the UI. |
 
 `deep_context()` deliberately does **not** go through `safe_root`. An index is
 inert data that was already built; rendering it touches no filesystem. That is
 precisely what lets a laptop push a map for `/Users/you/project` and then expand
-against it from a phone — the server never needs to see those files.
+against it from a phone; the server never needs to see those files.
 
 `POST /api/index` has the same trust model as the rest of the hosted server:
 none. Anyone on the LAN can store an index. Payloads over 8 MB are rejected.
@@ -301,7 +301,7 @@ Keep it on the LAN.
 ## Verifying what the agent actually did
 
 The verification gate makes a false report harder and more conspicuous. It
-cannot make one impossible — promptx emits text and never observes execution,
+cannot make one impossible: promptx emits text and never observes execution,
 so an agent can fabricate pasted output wholesale.
 
 `--snap` / `--check` sidesteps that entirely. Instead of trying to make the
@@ -394,7 +394,7 @@ The key is never logged, never echoed, and never included in an error message.
 `server.py` knows one more key: `DEEPSEEK_API_KEY` (environment or the same
 `.env` file), used only by the `deepseek-v4-flash` option, which calls
 `api.deepseek.com` directly instead of routing through OpenRouter. Separate
-key, separate billing — deliberately.
+key, separate billing, deliberately.
 
 ---
 
@@ -405,8 +405,8 @@ Not configurable without editing the source, but worth knowing:
 | Parameter | Value | Why |
 |---|---|---|
 | `temperature` | `0.3` | Low. You want a consistent format, not creative variety. |
-| `max_tokens` | `2400` | The system prompt asks for under 250 words; 2400 leaves headroom for deep-map work orders without inviting an essay. A `length` finish reason appends an explicit cut-off warning. Reasoning models (`deepseek-v4-flash`) get 6,000 — a thinking model can spend the whole 2,400 budget before it emits anything. |
-| `timeout` | 180s | Generous — a cold model on a loaded local box can be slow. |
+| `max_tokens` | `2400` | The system prompt asks for under 250 words; 2400 leaves headroom for deep-map work orders without inviting an essay. A `length` finish reason appends an explicit cut-off warning. Reasoning models (`deepseek-v4-flash`) get 6,000, because a thinking model can spend the whole 2,400 budget before it emits anything. |
+| `timeout` | 180s | Generous: a cold model on a loaded local box can be slow. |
 
 `HTTP-Referer` and `X-Title` headers are sent to OpenRouter for attribution.
 They are cosmetic and appear on your OpenRouter activity page.
@@ -415,7 +415,7 @@ They are cosmetic and appear on your OpenRouter activity page.
 
 Some models emit `<think>...</think>` regardless of instructions. Both clients
 split on `</think>` and `</thinking>` and keep only what follows the **last**
-marker. This is why the local option works at all — the Qwen model reliably
+marker. This is why the local option works at all: the Qwen model reliably
 emits traces, and they would otherwise be pasted into your coding agent as if
 they were part of the spec.
 
@@ -428,16 +428,16 @@ they were part of the spec.
 | `no OpenRouter key found` | None of the three key sources had one. Use `--local` or set the env var. |
 | `HTTP 401` | Key is wrong or revoked. |
 | `HTTP 402` | OpenRouter credits exhausted. |
-| `HTTP 429` | Rate limited — usually the `:free` model. Switch models or wait. |
+| `HTTP 429` | Rate limited, usually the `:free` model. Switch models or wait. |
 | `HTTP 404` with a model id | That model id does not exist on OpenRouter. Check [openrouter.ai/models](https://openrouter.ai/models); the aliases your coding agent uses are often not real OpenRouter ids. |
 | `cannot reach ...` | Network, or `--local` pointed at a box that is down. |
 | Output contains `<think>` | A model whose trace format the stripper does not recognize. Switch models. |
 | Output is an essay, not steps | A reasoning model. See [models.md](models.md). |
-| Paths in the output do not exist | You forgot `-c`, or the tree got truncated at 600 files — `--scan` goes much deeper. |
+| Paths in the output do not exist | You forgot `-c`, or the tree got truncated at 600 files; `--scan` goes much deeper. |
 
 ### On model ids specifically
 
-`google/gemini-flash-latest` looks reasonable and is not a real OpenRouter id —
+`google/gemini-flash-latest` looks reasonable and is not a real OpenRouter id;
 it is an alias some coding agents define internally. This cost a debugging cycle
 during development. When in doubt:
 
@@ -455,7 +455,7 @@ for m in json.load(sys.stdin)["data"]:
 - **600 files of context** without `--scan` (2,000 with it by default; raise
   `PROMPTX_MAX_FILES` and `PROMPTX_MAX_RENDER_CHARS` for bigger). Large repos
   get truncated alphabetically; point `-c` at a subdirectory.
-- **Names, not contents — unless you `--scan`.** Without an index it cannot
+- **Names, not contents, unless you `--scan`.** Without an index it cannot
   review code it has never read, and the system prompt tells it to say so
   rather than invent findings. With an index it sees signatures and docstrings,
   but still not function bodies, so it will name the file to read instead of
