@@ -441,6 +441,36 @@ class ExpandWiring(unittest.TestCase):
         self.assertEqual(self.run_expand({"shape": "single"}, model="deepseek-v4-flash")["max_tokens"],
                          6000)
 
+    def test_four_gate_process_added_in_code(self):
+        """The model writes the header; the fixed process is appended in code,
+        with the model's slug, before any STOP RULES."""
+        header = ("FEATURE: Lunch vote. Folder: docs/plans/lunch-vote/\nGOAL: Vote on lunch.\n"
+                  "KNOWN CONTEXT: None provided.\nOPEN QUESTIONS:\n1. Anonymous votes?")
+        sent = self.run_expand({"shape": "four_gate", "addons": ["loop_guard", "plan_wait"]},
+                               content=header)
+        text = sent["_text"]
+        self.assertTrue(text.startswith(S.GATES_USE))
+        self.assertIn(S.GATES_BLOCK.format(slug="lunch-vote"), text)
+        self.assertNotIn("KNOWN CONTEXT: None", text)
+        self.assertLess(text.index("## The 4-gate process"), text.index("STOP RULES"))
+        self.assertIn("apply to each gate and each slice separately", text)
+        system = sent["messages"][0]["content"]
+        self.assertIn("4-GATE BUILD HEADER", system)
+        self.assertNotIn("PLAN, THEN WAIT", system)   # the gates already stop for approval
+
+    def test_four_gate_trivial_request_stays_a_work_order(self):
+        content = "TRIVIAL: no gates needed.\n1. Edit `README.md`: fix the typo."
+        self.assertEqual(self.run_expand({"shape": "four_gate"}, content=content)["_text"], content)
+        content = "READ AS: the README typo\nTRIVIAL: no gates needed.\n1. Fix it."
+        self.assertEqual(self.run_expand({"shape": "four_gate"}, content=content)["_text"], content)
+
+    def test_four_gate_without_a_slug_and_other_shapes_untouched(self):
+        text = self.run_expand({"shape": "four_gate"}, content="FEATURE: X\nGOAL: y")["_text"]
+        self.assertIn("docs/plans/feature/00-status.md", text)
+        self.assertEqual(S.ensure_gates("FEATURE: X", S.normalize({"shape": "work_order"})),
+                         ("FEATURE: X", False))
+        self.assertNotIn("`", S.GATES_BLOCK)   # backticked paths would trip the plan lint
+
     def test_lint_covers_only_model_text(self):
         info = {}
         sent = self.run_expand({"plain": "strict"}, content="It is easy.", finish="length",

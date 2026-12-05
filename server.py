@@ -391,6 +391,7 @@ def expand(request, model, ctx_dir, opts=None, out=None):
             text = text.split(m)[-1]
     text = text.strip()
     lint = promptx_styles.lint(text, o, "output")
+    text, _ = promptx_styles.ensure_gates(text, o)
     text, rules_added = promptx_styles.ensure_stop_rules(text, o)
     model_text = text
     if out is not None:

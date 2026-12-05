@@ -77,6 +77,25 @@ SHAPES = {
 - Under 400 words.
 """,
     },
+    "four_gate": {
+        "label": "4-gate build",
+        "desc": "Product, architecture, program design, then thin slices. The agent stops "
+                "for your approval at each gate. For real features.",
+        # The model writes only what depends on the request. The fixed process
+        # (state file, approval rule, the four gates) is appended in code by
+        # ensure_gates(): measured on Qwen, the model paraphrased it and dropped
+        # the resume and approval rules, and answered the gates itself.
+        "block": """OUTPUT SHAPE: 4-GATE BUILD HEADER. This replaces rules 2, 3, 4 and 6.
+promptx adds the full 4-gate process (Product, Architecture, Program Design, Vertical Slices, with approval at each gate) after your output. You write ONLY the header that the process needs, with these sections in this order:
+FEATURE: <short feature name>. Folder: docs/plans/<slug>/ (a short kebab-case slug you choose).
+GOAL: 3 to 6 sentences that restate exactly what the user asked for: who it is for, what it must do, and every constraint the request states. Add nothing the request does not say: no technology, storage or scope choices. Anything you would have to assume goes under OPEN QUESTIONS instead.
+KNOWN CONTEXT: the existing files and modules from the project map that this feature will likely touch, each with its full relative path and one line on why. If there is no project map, leave this section out entirely. Never list a file the map does not contain.
+OPEN QUESTIONS: 2 to 5 decisions the user must make at Gate 1 or Gate 2 (for example the success metric, limits, where data lives). Ask them. Do not answer them.
+Do NOT write gate documents, success metrics, endpoints, data designs, file plans, signatures or slices. Those are decided later, with the user.
+If the request is a trivial change (a rename, a copy edit, a one-line config change), write instead: first line exactly "TRIVIAL: no gates needed.", then a normal short work order following rules 1 to 5.
+Under 250 words.
+""",
+    },
     "fix_writing": {
         "label": "Fix my writing",
         "desc": "Grammar and spelling only. Keeps your meaning. No expanding.",
@@ -118,10 +137,10 @@ Rules:
 # add-ons: tick any
 # ---------------------------------------------------------------------------
 
-_WORK = ("work_order", "stages", "single", "requirements")
+_WORK = ("work_order", "stages", "single", "requirements", "four_gate")
 # Single reply forbids tools and follow-up, so add-ons that need approval,
 # test runs, answers to questions or a tool-call budget do not apply to it.
-_FOLLOWUP = ("work_order", "stages", "requirements")
+_FOLLOWUP = ("work_order", "stages", "requirements", "four_gate")
 
 ADDONS = {
     "verify": {
@@ -146,7 +165,8 @@ For a build task, phrase it as: "Before writing code, list 3 to 5 questions that
     "plan_wait": {
         "label": "Plan, then wait",
         "desc": "Produce a plan and stop. No edits until you approve.",
-        "shapes": _FOLLOWUP,
+        # 4-gate build already stops for approval at every gate.
+        "shapes": ("work_order", "stages", "requirements"),
         "block": """ADD-ON: PLAN, THEN WAIT. The prompt must tell the executor to produce a plan first and then stop. It must not change any file until the user approves the plan.
 """,
     },
@@ -369,6 +389,13 @@ OUTPUT = {
     "requirements": "Numbered requirements (R1, R2, ...), each with one \"shall\" and a "
                     "\"Verify Rn\" check, then the files, order and verification. Numbers the "
                     "model cannot infer appear as [TBD: question].",
+    "four_gate": "One prompt that runs a 4-gate build in your coding agent: Product, "
+                 "Architecture, Program Design, then Vertical Slices, with a status file in "
+                 "docs/plans/<feature>/ so a new session resumes where the last one stopped. "
+                 "The agent stops for your approval at each gate and after each slice. The "
+                 "model writes the feature, goal, open questions and (with a project) the real "
+                 "files it will touch; promptx adds the fixed gate process. A trivial request "
+                 "gets a plain short work order instead.",
     "fix_writing": "Your own text back with spelling, grammar and punctuation fixed. Same "
                    "meaning, nothing added. Add-ons, format and the More fields do not apply.",
     "image": "Labeled lines for an image generator (subject, composition, lighting, camera or "
@@ -379,7 +406,8 @@ OUTPUT = {
 # two runs per shape with no add-ons. A guide, not a promise.
 TYPICAL = {"work_order": "about 180 to 220 words", "stages": "about 350 to 500 words",
            "single": "about 180 words", "requirements": "about 290 to 380 words",
-           "fix_writing": "about the length of your text", "image": "about 250 to 280 words"}
+           "fix_writing": "about the length of your text", "image": "about 250 to 280 words",
+           "four_gate": "about 590 to 720 words, about 450 of them the fixed gate process"}
 
 EFFECT = {
     "small_model": "Small model: each stage under 120 words, no chained shell commands, no "
@@ -643,6 +671,51 @@ def ensure_stop_rules(text, o):
         if len(re.findall(r"^[ \t]*" + fence, text, re.M)) % 2:
             text += "\n" + fence
     return text + "\n\n" + STOP_RULES_BLOCK, True
+
+
+GATES_USE = ("Use: paste this whole prompt into your coding agent. It stops at each gate: "
+             "reply approve, or say what to change. In a new session, paste it again and "
+             "it resumes from the status file.")
+
+# The 4-gate process, after Dex Horthy (HumanLayer). Fixed text, added in code.
+# No backticked file paths: the plan lint would read them as invented files.
+GATES_BLOCK = """## The 4-gate process
+
+Make every important decision in short documents, approved by the user, before writing implementation code. All documents go in docs/plans/{slug}/.
+
+STATE: first create docs/plans/{slug}/00-status.md. It lists the four gates (pending, in progress, or approved with the date) and a checklist of slices. Update it at every approval and every finished slice. At the start of every session: if that file exists, read every document in the folder, then continue from the first gate that is not approved, or the first unchecked slice. Never redo an approved gate unless the user asks.
+
+APPROVAL RULE: at each gate, write the gate document, show the user at most 10 bullet points of decisions plus the file path, ask exactly "Approve Gate N, or what should change?", and stop. Anything other than a clear yes means: revise the document and ask again. If a later gate shows that an approved decision is wrong, set that gate back to in progress, fix its document, and get approval again. Write no implementation code before the Gate 4 slice plan is approved.
+
+GATE 1, PRODUCT (01-product.md): the user's problem in the user's own words; one measurable success metric and how it is measured; a 3 to 6 sentence announcement of the finished feature; one plain HTML mockup per screen in the mockups folder, or "no UI". No databases, endpoints, files or technology at this gate. Settle the OPEN QUESTIONS above that belong here.
+
+GATE 2, ARCHITECTURE (02-architecture.md): read the relevant existing code first, starting with KNOWN CONTEXT if present. The modules touched and how; endpoints; data changes with outlines of the queries; the end-to-end flow; external services and environment variable NAMES, never values.
+
+GATE 3, PROGRAM DESIGN (03-program-design.md): every file to create or change, with its full relative path; types and function signatures without bodies; the call order of each main flow; test names, each with what it asserts; a numbered list of the decisions you are least sure of.
+
+GATE 4, VERTICAL SLICES (04-slices.md): a numbered slice plan, approved before any code. Slice 1 is a thin end-to-end path that runs, with stubbed or hard-coded parts. Slice 2 makes the main path real. Each later slice adds one capability and ends in a state that runs and passes its tests. Never build one layer at a time (all the data layer, then all the API, then all the UI).
+
+AFTER EACH SLICE: run the whole test suite, paste the raw output, tick the slice in 00-status.md, and stop for the user."""
+
+_TRIVIAL = re.compile(r"^(?:READ AS:[^\n]*\n\s*)?TRIVIAL: no gates needed", re.I)
+_SLUG = re.compile(r"docs/plans/([a-z0-9][a-z0-9-]{0,60})/")
+
+
+def ensure_gates(text, o):
+    """The fixed 4-gate process, added in code around the model's header.
+    Returns (text, added). A TRIVIAL answer is left as a plain work order."""
+    if o["shape"] != "four_gate" or not text or _TRIVIAL.search(text.lstrip()):
+        return text, False
+    m = _SLUG.search(text)
+    slug = m.group(1) if m else "feature"
+    # Without a project map the model sometimes still writes an empty section.
+    text = re.sub(r"(?im)^KNOWN CONTEXT:\s*(?:none|n/?a|not available|no project map)\b[^\n]*\n?", "", text)
+    block = GATES_BLOCK.format(slug=slug)
+    if "loop_guard" in o["addons"]:
+        # A tool-call budget for the whole feature would stop the build halfway.
+        block += ("\n\nThe STOP RULES below apply to each gate and each slice separately: "
+                  "the command budget restarts at every gate and every slice.")
+    return GATES_USE + "\n\n" + text.rstrip() + "\n\n" + block, True
 
 
 def split_stages(text, attach_rules=False):

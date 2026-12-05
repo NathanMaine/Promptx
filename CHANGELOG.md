@@ -3,6 +3,33 @@
 Notable changes. Bug detail — symptom, diagnosis, fix — lives in
 [docs/FIELD-NOTES.md](docs/FIELD-NOTES.md); this is the summary.
 
+## 0.8.0 - 2026-12-04
+
+A new output shape: **4-gate build**, after Dex Horthy's (HumanLayer)
+software factory workflow.
+
+### Added
+- **4-gate build** produces one prompt for a coding agent that works through
+  four approval gates: Product (problem, success metric, announcement,
+  mockups), Architecture, Program Design (files, signatures, tests, least
+  confident decisions) and Vertical Slices (a thin end-to-end slice first,
+  then one capability per slice). The agent keeps
+  `docs/plans/<feature>/00-status.md`, stops for approval at each gate and
+  after each slice, and resumes from that file in a new session.
+- The model writes only what depends on the request: the feature and folder,
+  the goal, the existing files it will touch (from the project map) and the
+  open questions for you. promptx appends the fixed process in code
+  (`ensure_gates`). Measured on Qwen, a model asked to write the whole
+  process paraphrased it, dropped the resume and approval rules, and
+  answered the product questions itself.
+- A trivial request (a rename, a typo) gets a short work order instead,
+  marked `TRIVIAL: no gates needed.`
+- With Loop guard, the STOP RULES budget applies to each gate and each slice
+  separately, not to the whole feature.
+- Plan, then wait is not offered with this shape: the gates already stop.
+- Typical length on Qwen: about 590 to 720 words, about 450 of them the fixed
+  process.
+
 ## 0.7.0 - 2026-12-04
 
 Browser scans of Python files now produce the same map as the command line

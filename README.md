@@ -69,6 +69,15 @@ good at execution and weak at inference, runs it.
 
 ## What's new
 
+### 0.8.0: the 4-gate build
+
+A new output shape for real features: **4-gate build**. It produces one
+prompt that makes your coding agent decide the product, the architecture and
+the program design in short documents you approve, before any code, and then
+build in thin end-to-end slices. The process text is fixed and added by
+promptx, so a model cannot drop the approval or resume rules. Based on Dex
+Horthy's (HumanLayer) software factory workflow.
+
 ### 0.7.0: browser scans match the command line
 
 **Pick folder on this computer** used to approximate Python files with
@@ -225,6 +234,7 @@ the model** displays the exact system prompt and message.
 | Chained stages | 3 to 6 separate prompts, each making one file or one edit and ending with a "Check:" line. The **small model** switch keeps each stage under 120 words for ~2B models. |
 | Single reply | One self-contained prompt that a chat model answers in one reply, with no tools. |
 | Requirements spec | Numbered "shall" requirements, each with an acceptance check. Numbers the model cannot infer appear as `[TBD: question]`. |
+| 4-gate build | One prompt that runs a feature through four approval gates in your coding agent: Product, Architecture, Program Design, then Vertical Slices. The agent keeps a status file in `docs/plans/<feature>/`, stops for your approval at each gate and after each slice, and resumes from the file in a new session. The model writes the feature, goal, open questions and the real files it will touch; promptx adds the fixed gate process. Trivial requests get a short work order instead. The workflow is Dex Horthy's (HumanLayer). |
 | Fix my writing | Your text with spelling and grammar fixed. Nothing added. |
 | Image prompt | Labeled lines for an image generator: subject, composition, lighting, camera or medium, style, palette, text, aspect ratio, negative prompt. |
 
