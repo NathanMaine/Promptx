@@ -3,6 +3,21 @@
 Notable changes. Bug detail (symptom, diagnosis, fix) lives in
 [docs/FIELD-NOTES.md](docs/FIELD-NOTES.md); this is the summary.
 
+## 0.9.2 - 2026-12-05
+
+### Changed
+- The model is told not to use em dashes. Rule 6 of the work-order prompt
+  (hosted page, command line and local web UI) now ends with "Never use the
+  em dash character (U+2014); use a colon, comma, semicolon, period or
+  parentheses instead." Fix my writing and Image prompt, which do not use
+  that prompt, get the same sentence.
+- Measured on Qwen4-35B-A3B (local vLLM, thinking off), 3 requests x 3 runs
+  against a demo project: 9 of 9 work orders had em dashes before (137 in
+  total), 1 of 9 after (5 in total). Output length did not change (median
+  448 vs 447 words). It is an instruction, not a filter: a model can still
+  write one.
+- A test checks that every shape's system prompt carries the rule.
+
 ## 0.9.1 - 2026-12-05
 
 ### Changed
