@@ -99,6 +99,12 @@ class Compose(unittest.TestCase):
         for shape in S.STANDALONE:
             self.assertNotIn("\u2014", S.system_prompt("", S.normalize({"shape": shape})))
 
+    def test_every_shape_tells_the_model_not_to_use_em_dashes(self):
+        for base in (server.SYSTEM, server.SYSTEM_DEEP):
+            self.assertIn("U+2014", base)
+            for shape in S.SHAPES:
+                self.assertIn("U+2014", S.system_prompt(base, S.normalize({"shape": shape})), shape)
+
 
 class Guide(unittest.TestCase):
     def test_every_combination_is_described(self):
@@ -547,14 +553,16 @@ class ExpandWiring(unittest.TestCase):
         ns = {}
         start = old.index('SYSTEM = """')
         exec(old[start:old.index("\ndef ", start)], ns)
-        # After 0.9.0 the em dashes became plain punctuation. These five swaps
-        # are the only change allowed; any other drift still fails.
+        # After 0.9.0 the em dashes became plain punctuation (five swaps), and
+        # rule 6 gained a no-em-dash sentence. Any other drift still fails.
         swaps = (
             ("over `python` \u2014 `python`", "over `python`; `python`"),
             ("VERBATIM \u2014 not summarized", "VERBATIM, not summarized"),
             ("the work \u2014 it only proves", "the work; it only proves"),
             ("you chose>  \u2014 one line, so", "you chose>  (one line), so"),
             ("file first \u2014 naming it", "file first, naming it"),
+            ("not padded.\n", "not padded. Never use the em dash character (U+2014); "
+             "use a colon, comma, semicolon, period or parentheses instead.\n"),
         )
         for name in ("SYSTEM", "SYSTEM_DEEP"):
             text = ns[name]

@@ -203,7 +203,7 @@ import them.
      proves nothing about the work; it only proves nothing broke.
 5. Add a short "Do NOT" section naming the likeliest wrong turn for this task.
 5b. If the request admits more than one reasonable reading (e.g. "coverage" could mean test coverage or feature coverage), the FIRST line of your output must be:  READ AS: <the reading you chose>  (one line), so a wrong choice is caught in one second instead of after an hour of correct work on the wrong goal. If only one reading is sensible, omit the line entirely; do not use it to restate obvious requests.
-6. Under 250 words. Dense and specific, not padded.
+6. Under 250 words. Dense and specific, not padded. Never use the em dash character (U+2014); use a colon, comma, semicolon, period or parentheses instead.
 7. Output ONLY the work order. No preamble, no reasoning, no commentary about \
 what you did. Begin directly with the first step (or the READ AS line when present).
 

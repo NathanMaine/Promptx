@@ -31,6 +31,9 @@ SCHEMA = 1
 # ---------------------------------------------------------------------------
 
 STANDALONE = ("fix_writing", "image")   # do not use the work-order base prompt
+# The base prompt carries this in rule 6; standalone shapes need their own copy.
+NO_EM_DASH = ("Never use the em dash character (U+2014); use a colon, comma, semicolon, "
+              "period or parentheses instead.")
 
 SHAPES = {
     "work_order": {
@@ -338,7 +341,7 @@ def system_prompt(base, o):
         return base
     shape = SHAPES[o["shape"]]
     if o["shape"] in STANDALONE:
-        parts = [shape["system"]]
+        parts = [shape["system"], NO_EM_DASH]
     else:
         parts = [base, STRENGTH_RULE, shape["block"]]
         if o["shape"] == "stages":
