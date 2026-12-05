@@ -3,6 +3,18 @@
 Notable changes. Bug detail (symptom, diagnosis, fix) lives in
 [docs/FIELD-NOTES.md](docs/FIELD-NOTES.md); this is the summary.
 
+## 0.9.1 - 2026-12-05
+
+### Changed
+- Em dashes are gone from the code, docs, page and prompts, replaced with
+  plain punctuation. The page title is now "promptx: Prompt Expander".
+- The model-facing system prompt changed in five punctuation marks only; no
+  wording changed. The v0.3.0 prompt guard test allows exactly those swaps.
+- The Python map now writes a docstring summary or `sys.path` note after
+  `  # ` instead of an em dash (`def f(a)  # Doc.`), in both the browser and
+  command-line scanners. Saved index entries for unchanged files keep the old
+  separator until the file changes or the folder is force-rescanned.
+
 ## 0.9.0 - 2026-12-04
 
 ### Added
