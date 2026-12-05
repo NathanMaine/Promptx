@@ -5,7 +5,8 @@ For every .py file under the given folders, compare the command line's
 outline (promptx_index._python_outline on the full file) with:
   - the browser skeleton path: the page's pySkeleton under node, parsed by
     the same function on the server (0.7.0 and later);
-  - the old browser regex outline (pyOutline), for comparison.
+  - the 0.6.0 browser regex outline (pyOutline from the v0.6.0 tag), the
+    baseline issue #5 was about.
 
 Usage:
   python3 scripts/parity-report.py                  # the standard library
@@ -30,21 +31,27 @@ sys.path.insert(0, str(ROOT))
 import promptx_index  # noqa: E402
 
 DRIVER = """
-const MAX_ENTRIES=30;
 const fs=require('fs');
 const srcs=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));
 const out=srcs.map(s=>{let k=null,r=null;
   try{k=pySkeleton(s)}catch(e){}
-  try{r=pyOutline(s)}catch(e){}
+  try{r=OLD.pyOutline(s)}catch(e){}
   return [k,r]});
 fs.writeFileSync(process.argv[3],JSON.stringify(out));
 """
 
 
-def page_js():
-    """The page's own scanner code, cut from server.py."""
-    page = (ROOT / "server.py").read_text(encoding="utf-8")
+def _scanner(page):
     return page[page.index("function firstLine"):page.index("function jsOutline")]
+
+
+def page_js():
+    """The page's scanner code from server.py, plus the 0.6.0 one as OLD."""
+    page = (ROOT / "server.py").read_text(encoding="utf-8")
+    old = subprocess.run(["git", "-C", str(ROOT), "show", "v0.6.0:server.py"],
+                         capture_output=True, text=True, check=True).stdout
+    return ("const MAX_ENTRIES=30;\n" + _scanner(page) +
+            "\nconst OLD=(function(){\n" + _scanner(old) + "\nreturn {pyOutline};})();\n")
 
 
 def collect(dirs, skip=()):
@@ -94,7 +101,6 @@ def main():
         got = promptx_index._python_outline(skel) if skel is not None else None
         if got is None:
             fallback += 1
-            got = regex
         if got == want:
             skel_ok += 1
         else:
@@ -106,7 +112,7 @@ def main():
     print(f"Python {sys.version.split()[0]}, {total} files the command line can parse")
     print(f"  skeleton path identical: {skel_ok} ({skel_ok / total:.1%}),"
           f" {fallback} fell back to regex")
-    print(f"  old regex identical:     {regex_ok} ({regex_ok / total:.1%})")
+    print(f"  0.6.0 regex identical:   {regex_ok} ({regex_ok / total:.1%})")
     for p in bad[:a.show]:
         print("  differs:", p)
 

@@ -921,14 +921,19 @@ function uniq(a,n){return [...new Set(a)].slice(0,n)}
    The skeleton keeps only what that parser reads: top-level imports, def and
    class names with argument NAMES (no defaults, annotations or bases), the
    first line of the module, top-level def and class docstrings, method
-   names, top-level UPPERCASE names (never their values) and sys.path calls.
+   names, top-level UPPERCASE names (never their values) and the last argument of
+   sys.path calls.
    Every body becomes "...". Anything it cannot cut safely is left out.
    tests/test_browser_parity.py runs this code under node and checks that the
    server's map of the skeleton equals its map of the full file, and that
    bodies, values and defaults never appear in it. */
 
 /* The string prefix (r, b, f, rb, ...) at the end of s, or ''. */
-function pyPrefix(s){const m=s.match(/(?:^|[^\p{L}\p{N}_])([rRbBuUfF]{1,2})$/u);return m?m[1]:''}
+const PY_C='[\\p{L}\\p{Nl}\\p{Mn}\\p{Mc}\\p{Nd}\\p{Pc}]';
+const PY_ID='[\\p{L}\\p{Nl}_]'+PY_C+'*';
+const PY_NAME=new RegExp('^'+PY_ID+'$','u');
+const PY_END=new RegExp('^'+PY_C,'u');
+function pyPrefix(s){const m=s.match(/(?:^|[^\p{L}\p{N}\p{M}_])([rRbBuUfF]{1,2})$/u);return m?m[1]:''}
 
 /* End index of the string literal whose quote is at i. Handles f-strings,
    including Python 3.12 replacement fields that reuse the outer quote. */
@@ -950,6 +955,7 @@ function pyFieldEnd(src,j){
       if(d==='{'){j=pyFieldEnd(src,j+1);continue}
       if(d==='}')return j+1;
       j++;continue}
+    if(d==='#'){while(j<n&&src[j]!=='\n')j++;continue}
     if(d==='"'||d==="'"){j=pyStrEnd(src,j,/[fF]/.test(pyPrefix(src.slice(Math.max(0,j-3),j))));continue}
     if(d==='('||d==='['||d==='{')depth++;
     else if(d===')'||d===']')depth--;
@@ -969,7 +975,7 @@ function pyLines(src){
       if(j>=n)break;
       if(src[j]==='\n'){i=j+1;continue}
       if(src[j]==='#'){while(j<n&&src[j]!=='\n')j++;i=j;continue}
-      cur={ind:ind,text:'',strs:[],c0:[],e0:[],s0:[]};i=j;depth=0}
+      cur={ind:ind,text:'',strs:[],sm:new Map(),c0:[],e0:[],s0:[]};i=j;depth=0}
     const c=src[i];
     if(c==='#'){while(i<n&&src[i]!=='\n')i++;continue}
     if(c==='\\'&&src[i+1]==='\n'){cur.text+=' ';i+=2;continue}
@@ -977,7 +983,8 @@ function pyLines(src){
     if(c==='"'||c==="'"){
       const pre=pyPrefix(cur.text);
       const j=pyStrEnd(src,i,/[fF]/.test(pre));
-      cur.strs.push({s:cur.text.length,e:cur.text.length+(j-i),pre:pre});
+      const tok={s:cur.text.length,e:cur.text.length+(j-i),pre:pre};
+      cur.strs.push(tok);cur.sm.set(tok.s,tok);
       cur.text+=src.slice(i,j);i=j;continue}
     if(c==='('||c==='['||c==='{')depth++;
     else if(c===')'||c===']'||c==='}')depth=Math.max(0,depth-1);
@@ -1015,6 +1022,22 @@ function pyDoc(ln,a,b){
     if(!shown.trim()){k++;continue}
     if(odd)kept+=' ';
     break}
+  /* Python ends a line at escapes and characters JS does not: stop there. */
+  let cut=-1;
+  for(let x=0;x<kept.length&&cut<0;x++){
+    const ch=kept[x];
+    if('\x0b\x0c\x1c\x1d\x1e\x85\u2028\u2029'.includes(ch)){cut=x;break}
+    if(ch!=='\\'||raw)continue;
+    const e=kept[x+1]||'';
+    if('nrfvN'.includes(e)||(e==='x'&&/^x(0[a-dA-D]|1[c-eC-E]|85)/.test(kept.slice(x+1,x+4)))||
+       ((e==='u'||e==='U')&&/^(u(2028|2029|0085|000[a-dA-D]|001[c-eC-E])|U(0000(2028|2029|0085|000[a-dA-D]|001[c-eC-E])))/i.test(kept.slice(x+1,x+10))))cut=x;
+    else x++}
+  if(cut>=0){kept=kept.slice(0,cut);
+    if(!(raw?kept:kept.replace(/\\\n/g,'')).trim())return ''}
+  if(!kept.includes('\\')){
+    const nl=kept.lastIndexOf('\n')+1,line=kept.slice(nl),lead=line.match(/^\s*/)[0].length;
+    if(line.length>lead+160){let e=lead+160;while(e<line.length&&/\s/.test(line[e]))e++;
+      kept=kept.slice(0,nl)+line.slice(0,Math.min(line.length,e+1))}}
   for(const Q of [q,q==='"'?"'":'"']){
     const Q3=Q+Q+Q;
     if(!kept.endsWith(Q)&&!kept.includes(Q3))return tk.pre+Q3+kept+Q3}
@@ -1030,14 +1053,12 @@ function pyParts(ln){
 function pyClose(ln,i){
   const t=ln.text;let d=0;
   for(let j=i;j<t.length;j++){
-    const tk=ln.strs.find(x=>x.s===j);if(tk){j=tk.e-1;continue}
+    const tk=ln.sm.get(j);if(tk){j=tk.e-1;continue}
     const c=t[j];
     if(c==='('||c==='['||c==='{')d++;
     else if(c===')'||c===']'||c==='}'){d--;if(d===0)return j}}
   return -1}
 
-const PY_ID='[\\p{L}_][\\p{L}\\p{N}_]*';
-const PY_NAME=new RegExp('^'+PY_ID+'$','u');
 
 /* "def name(a, b, *args, **kw):" with argument NAMES only: no defaults,
    annotations or return type, which the map does not show. '' if odd. */
@@ -1051,15 +1072,14 @@ function pyDefHead(ln){
   const params=[];let seg='',depth=0,skip=false,lam=0;
   const flush=()=>{const p=seg.trim();if(p)params.push(p);seg='';skip=false;lam=0};
   for(let j=i+1;j<end;j++){
-    const tk=ln.strs.find(x=>x.s===j);
+    const tk=ln.sm.get(j);
     if(tk){if(!skip)return '';j=tk.e-1;continue}
     const c=t[j];
     if(c==='('||c==='['||c==='{'){depth++;continue}
     if(c===')'||c===']'||c==='}'){depth--;continue}
     if(depth>0)continue;
     if(skip){
-      if(/[\p{L}_]/u.test(c)&&!/[\p{L}\p{N}_]/u.test(t[j-1]||'')&&t.startsWith('lambda',j)&&
-         !/[\p{L}\p{N}_]/u.test(t[j+6]||'')){lam++;j+=5;continue}
+      if(!PY_END.test(t[j-1]||'')&&t.startsWith('lambda',j)&&!PY_END.test(t[j+6]||'')){lam++;j+=5;continue}
       if(c===':'&&lam>0){lam--;continue}
       if(c===','&&lam===0)flush();
       continue}
@@ -1072,7 +1092,7 @@ function pyDefHead(ln){
   return (m[1]?'async ':'')+'def '+m[2]+'('+params.map(p=>p.replace(/\s+/g,'')).join(', ')+'):'}
 
 function pyClassHead(ln){
-  const m=ln.text.match(new RegExp('^class\\s+('+PY_ID+')','u'));
+  const m=ln.text.match(new RegExp('^class\\s+('+PY_ID+')\\s*[([:]','u'));
   return m?'class '+m[1]+':':''}
 
 /* sys.path.insert(...) / .append(...) as one whole call and nothing else. */
@@ -1081,18 +1101,37 @@ function pySysPath(ln,a,b){
   while(a<b&&/\s/.test(t[a]))a++;
   while(b>a&&/\s/.test(t[b-1]))b--;
   const m=t.slice(a,b).match(new RegExp('^'+PY_ID+'(?:\\s*\\.\\s*'+PY_ID+')*\\s*\\.\\s*path\\s*\\.\\s*(?:insert|append)\\s*\\(','u'));
-  if(!m||b-a>600)return '';
-  return pyClose(ln,a+m[0].length-1)===b-1?t.slice(a,b):''}
+  if(!m)return '';
+  const open=a+m[0].length-1;
+  if(pyClose(ln,open)!==b-1)return '';
+  const segs=[];let s0=open+1,d=0;
+  for(let j=open+1;j<b-1;j++){
+    const tk=ln.sm.get(j);if(tk){j=tk.e-1;continue}
+    const c=t[j];
+    if(c==='('||c==='['||c==='{')d++;
+    else if(c===')'||c===']'||c==='}')d--;
+    else if(c===','&&d===0){segs.push([s0,j]);s0=j+1}}
+  segs.push([s0,b-1]);
+  const keyword=([x,y])=>{let dd=0;
+    for(let j=x;j<y;j++){const tk=ln.sm.get(j);if(tk){j=tk.e-1;continue}
+      const c=t[j];
+      if('([{'.includes(c))dd++;else if(')]}'.includes(c))dd--;
+      else if(c==='='&&dd===0&&t[j+1]!=='='&&!'=!<>:'.includes(t[j-1]))return true}
+    return /^\s*\*\*/.test(t.slice(x,y))};
+  const pos=segs.filter(([x,y])=>t.slice(x,y).trim()&&!keyword([x,y]));
+  const last=pos.length?t.slice(...pos[pos.length-1]).trim():'';
+  if(last.length>400)return '';
+  return m[0]+last+')'}
 
 const PY_IMPORT=/^(?:import|from)(?![\p{L}\p{N}_])[\p{L}\p{N}_.\s,()*]*$/u;
-function pyUpper(x){return x.toUpperCase()===x&&x.toLowerCase()!==x}
+function pyUpper(x){x=x.normalize('NFKC');return x.toUpperCase()===x&&x.toLowerCase()!==x}
 
 function pySkeleton(src){
   const L=pyLines(src),out=[];let first=true;
   for(let k=0;k<L.length;k++){
     const ln=L[k];
     if(ln.ind>0)continue;
-    const t=ln.text,head=t.match(/^(?:async\s+def|def|class)(?![\p{L}\p{N}_])/u);
+    const t=ln.text,head=t.match(/^(?:async\s+def|def|class)(?![\p{L}\p{N}\p{M}\p{Pc}])/u);
     if(head){
       let m=k+1;const body=[];
       while(m<L.length&&L[m].ind>0)body.push(L[m++]);
@@ -1109,17 +1148,19 @@ function pySkeleton(src){
       if(isClass&&body.length){
         const bi=body[0].ind;
         for(const b of body){
-          if(b.ind!==bi||!/^(?:async\s+def|def)(?![\p{L}\p{N}_])/u.test(b.text))continue;
+          if(b.ind!==bi||!/^(?:async\s+def|def)(?![\p{L}\p{N}\p{M}\p{Pc}])/u.test(b.text))continue;
           const bh=pyDefHead(b);if(bh)out.push('    '+bh+' ...')}}
       out.push('    ...');continue}
     for(const [a,b] of pyParts(ln)){
       const s=t.slice(a,b).trim();if(!s)continue;
       if(first){first=false;const d=pyDoc(ln,a,b);if(d){out.push(d);continue}}
-      if(/^(?:import|from)(?![\p{L}\p{N}_])/u.test(s)){if(PY_IMPORT.test(s))out.push(s);continue}
+      if(/^(?:import|from)(?![\p{L}\p{N}\p{M}\p{Pc}])/u.test(s)){if(PY_IMPORT.test(s))out.push(s);continue}
       const eq=ln.e0.filter(p=>p>=a&&p<b);
       if(eq.length){
         const names=[];let p0=a;
-        for(const p of eq){const g=t.slice(p0,p).trim();if(PY_NAME.test(g)&&pyUpper(g))names.push(g);p0=p+1}
+        for(const p of eq){let g=t.slice(p0,p).trim();
+          while(/^\(.*\)$/s.test(g))g=g.slice(1,-1).trim();
+          if(PY_NAME.test(g)&&pyUpper(g))names.push(g);p0=p+1}
         if(names.length)out.push(names.map(x=>x+' = ').join('')+'...');
         continue}
       const sp=pySysPath(ln,a,b);if(sp)out.push(sp)}
@@ -1152,16 +1193,23 @@ function pyOutline(src){
     imports.push(m[1].replace(/\.+$/,''));
   for(const m of code.matchAll(/^[ \t]*from\s+([\w.]+)\s+import\s/gm))imports.push(m[1]);
   for(const m of code.matchAll(/^([ \t]*)(?:async\s+)?def\s+(\w+\s*\([^)]{0,140}\))/gm))
-    /* argument names only, as the command line shows them: default values
-       can hold things that should not leave this computer */
-    defs.push((m[1].length?'    .':'def ')+m[2].replace(/\s+/g,' ')
-      .replace(/\((.*)\)/,(_,p)=>'('+p.replace(/(['"])(?:\\.|(?!\1).)*\1/g,'""').split(',')
-        .map(a=>a.split(/[=:]/)[0].trim()).filter(a=>/^(\*{0,2}\w+|\*|\/)$/.test(a)).join(', ')+')'));
+    /* names only: this outline is uploaded too, and a regex cannot tell a
+       default value or a string from an argument name */
+    defs.push((m[1].length?'    .':'def ')+m[2].match(/^\w+/)[0]+'(...)');
   for(const m of code.matchAll(/^[ \t]*class\s+(\w+)/gm))defs.push('class '+m[1]);
   for(const m of code.matchAll(/^([A-Z][A-Z0-9_]{2,})\s*=/gm))defs.push(m[1]+' = ...');
   for(const m of code.matchAll(/^sys\.path\.(insert|append)\(([^)\n]{0,90})/gm))
     defs.push('sys.path.'+m[1]+'('+m[2]+')  — imports below resolve relative to this');
   return {imports:uniq(imports,20),defs:defs.slice(0,MAX_ENTRIES),doc:doc}}
+
+/* What a browser scan uploads for one .py file. The fallback outline is the
+   regex outline of the SKELETON, never of the source: the skeleton holds only
+   safe text, while regex over real source picks up default values, strings
+   and body code. If no skeleton can be built, the outline is empty. */
+function pyUpload(text){
+  let skel=null;
+  try{skel=pySkeleton(text)}catch(err){}
+  return {skel:skel,outline:skel===null?{imports:[],defs:[],doc:''}:pyOutline(skel)}}
 
 function jsOutline(src){
   const code=stripJs(src);
@@ -1238,15 +1286,18 @@ async function scanLocal(fileList){
     const e={size:f.size,mtime:Math.floor(f.lastModified/1000)};
     const ext=extOf(rel);
     if(f.size<=MAX_BYTES&&(CODE_EXT.has(ext)||DOC_EXT.has(ext)||CONF_EXT.has(ext))){
-      try{const text=await f.text(),o=outlineFor(rel,text);
-        if(o){Object.assign(e,o);parsed++}
-        /* the server parses this with ast; e keeps the regex outline as fallback */
+      try{const text=await f.text();
         if(ext==='.py'){
-          try{const s=pySkeleton(text);
+          /* the server parses the skeleton with ast; the outline beside it is
+             the fallback, and is built from the skeleton too (see pyUpload) */
+          const u=pyUpload(text);
+          Object.assign(e,u.outline);parsed++;
+          if(u.skel===null)skelFailed++;
+          else{
             /* bytes as sent: UTF-8 plus one escape byte per newline, quote or backslash */
-            const sz=ENC.encode(s).length+(s.match(/[\n"\\]/g)||[]).length;
-            if(skelBytes+sz<=SKEL_BUDGET){e.skel=s;skelBytes+=sz}}
-          catch(err){skelFailed++}}}
+            const sz=ENC.encode(u.skel).length+(u.skel.match(/[\n"\\]/g)||[]).length;
+            if(skelBytes+sz<=SKEL_BUDGET){e.skel=u.skel;skelBytes+=sz}}}
+        else{const o=outlineFor(rel,text);if(o){Object.assign(e,o);parsed++}}}
       catch(err){}}
     files[rel]=e;
     if(i%8===0||i===keep.length-1){showProg(i+1,keep.length);

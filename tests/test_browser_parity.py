@@ -100,6 +100,18 @@ FIXTURES = {
     "docstring first line continued": (
         'def f():\n    """Compute the area \\\n    under a curve.\n\n    More."""\n'),
     "raw docstring first line ends in a backslash": "def g():\n    r'''Path C:\\\n    more'''\n",
+    # Found in the second review round.
+    "3.12 comment inside an f-string field": (
+        'def report(parts):\n    return f"""{\n        ", ".join(parts)  # 1) count first\n    }"""\n\n'
+        "def other(x):\n    return x\n\nclass Thing:\n    def m(self): pass\n"),
+    "docstring with an escaped newline in its first line": 'def f():\n    "Summary.\\nDetails."\n',
+    "docstring first line longer than the map keeps": (
+        'def f():\n    """' + "word " * 60 + 'end.\n\n    More."""\n'),
+    "docstring long line with a space at the cut": 'def f():\n    """' + "a" * 159 + "  b" * 5 + '"""\n',
+    "non-ASCII names with combining marks": "class \u0917\u0923\u0928\u093e:\n    pass\ndef \u0917\u0923\u0928\u093e2(x):\n    pass\n",
+    "parenthesised and NFKC-normalised names": "(LIMIT) = 5\n\U0001d400\U0001d401 = 1\n",
+    "sys.path with keywords and several arguments": (
+        "import sys, os\nsys.path.insert(len('abc'), os.path.join('a', 'b'),)\nsys.path.append(p := 'x')\n"),
 }
 
 SECRET_BODY = "BODY_SECRET_7f3a"
@@ -123,6 +135,19 @@ LEAK_CASES = {
     "sys.path call followed by more": f"import sys\nsys.path.insert(0, 'x') or leak('{SECRET_BODY}')\n",
     "lowercase and annotated assignment values": (
         f'token = "{SECRET_VALUE}"\nKEY: str = "{SECRET_VALUE}"\nA = B = "{SECRET_VALUE}"\n'),
+    # Second review round: these leaked through the regex outline or the skeleton.
+    "tuple default": f'def connect(host, auth=("admin", {SECRET_VALUE})):\n    pass\n',
+    "comma and paren inside a string default": f'def f(msg="Hello, {SECRET_VALUE})"):\n    pass\n',
+    "lambda default": f"def f(key=lambda A, {SECRET_VALUE}: A):\n    pass\n",
+    "hash inside a string default": f'def f(a="#", b=1):\n    x = (1, {SECRET_BODY})\n',
+    "stray triple quote earlier in the file": (
+        f"X = \"'''\"\ndef g(b=(2, {SECRET_VALUE})):\n    return ({SECRET_BODY}, 1)\n"),
+    "comment inside an f-string field": (
+        'X = f"""{\n    "".join(parts)  # }\n    + """\n'
+        f'import {SECRET_BODY}\n"""\n}}"""\n'),
+    "escaped newline in a docstring": f'def f():\n    "Summary.\\n{SECRET_VALUE} details"\n',
+    "docstring tail past 160 characters": f'def f():\n    """{"w " * 90}{SECRET_VALUE}"""\n',
+    "sys.path first argument": f"import sys\nsys.path.insert(len('{SECRET_VALUE}'), 'lib')\n",
 }
 PRIVACY_SRC = f'''"""Module doc."""
 import os
@@ -212,6 +237,15 @@ class SkeletonParity(unittest.TestCase):
         self.assertEqual(failures, [], f"{len(failures)} of {compared} differ:\n\n"
                          + "\n\n".join(failures[:5]))
 
+    def test_huge_default_is_fast(self):
+        """A 390 KB default value once took 45 s on the page's main thread."""
+        import time
+        src = "def f(a=(" + '"",' * 130_000 + ")):\n    pass\n"
+        t0 = time.monotonic()
+        skel = _skeletons([src])[0]
+        self.assertLess(time.monotonic() - t0, 10)
+        self.assertEqual(promptx_index._python_outline(skel), promptx_index._python_outline(src))
+
     def test_privacy(self):
         skel = _skeletons([PRIVACY_SRC])[0]
         self.assertNotIn(SECRET_BODY, skel)
@@ -228,13 +262,13 @@ class SkeletonParity(unittest.TestCase):
                 self.assertNotIn(SECRET_BODY, skel)
                 self.assertNotIn(SECRET_VALUE, skel)
 
-    def test_no_leaks_in_regex_outline(self):
-        """The regex outline is uploaded too (as the fallback): same rule."""
+    def test_no_leaks_in_upload(self):
+        """Everything uploaded for a file (skeleton and fallback outline)."""
         page = (ROOT / "server.py").read_text(encoding="utf-8")
         js = page[page.index("function firstLine"):page.index("function jsOutline")]
         driver = ("const MAX_ENTRIES=30;\n" + js + "\nconst fs=require('fs');"
                   "const s=JSON.parse(fs.readFileSync(process.argv[2],'utf8'));"
-                  "fs.writeFileSync(process.argv[3],JSON.stringify(s.map(x=>pyOutline(x))));")
+                  "fs.writeFileSync(process.argv[3],JSON.stringify(s.map(x=>pyUpload(x))));")
         with tempfile.TemporaryDirectory() as d:
             d = pathlib.Path(d)
             (d / "run.js").write_text(driver, encoding="utf-8")
@@ -275,12 +309,13 @@ class StoreIndex(unittest.TestCase):
             "B.PY": dict(regex, skel="def g(x):\n    ...\n"),
             "broken.py": dict(regex, skel="def broken(:\n"),
             "deep.py": dict(regex, skel=deep),
+            "hex.py": dict(regex, skel="import sys\nsys.path.append(0x" + "f" * 6000 + ")\n"),
             "notes.md": {"defs": ["# Title"], "skel": "X = 1\n"},
             "odd.py": 5,
         }
         r = self.server.store_index({"root": "/r", "files": files})
         self.assertTrue(r.get("ok"), r)
-        self.assertEqual(r["exact"], 3)   # a.py, B.PY, deep.py
+        self.assertEqual(r["exact"], 4)   # a.py, B.PY, deep.py, hex.py
         got = self._stored("/r")
         self.assertFalse(any(isinstance(e, dict) and "skel" in e for e in got.values()))
         self.assertEqual(got["a.py"]["defs"], ["def f(a)  \u2014 Doc."])

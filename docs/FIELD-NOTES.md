@@ -409,9 +409,22 @@ stdlib-only corpus could show:
 Fixes: the tokenizer follows f-string replacement fields; imports and
 `sys.path` calls are sent only when they are a plain statement; headers are
 rebuilt from argument names; a docstring that cannot be cut safely is left
-out; the unparse is guarded. Each fault has a regression test. Lesson: a
-parity corpus proves agreement on the code it contains, not on what a
-skeleton may leak. Privacy needs its own adversarial cases.
+out; the unparse is guarded. Each fault has a regression test.
+
+**A second review of the fixes found more.** Comments are allowed inside
+3.12 f-string fields, and `# 1) count first` there desynchronized the
+tokenizer the same way. Docstrings were cut at the first source line, while
+Python's first line can end earlier (an escaped `\n`) and the map keeps only
+160 characters. The whole `sys.path` call went up, not just the last
+argument the map shows. And the regex outline uploaded beside each skeleton
+as a fallback was still computed from the real source, so it carried default
+values and, when a stray quote confused it, body code. The live browser test
+caught that last one: the skeleton was clean and the upload was not. The
+fallback is now the regex outline of the skeleton itself.
+
+Lesson: a parity corpus proves agreement on the code it contains, not on
+what an upload may leak. Privacy needs its own adversarial cases, checked
+against everything sent, not just the part that was rewritten.
 
 Still regex on both sides (and the same on both sides): JS/TS, Markdown,
 config files and other languages.
