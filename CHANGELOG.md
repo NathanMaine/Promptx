@@ -3,6 +3,26 @@
 Notable changes. Bug detail (symptom, diagnosis, fix) lives in
 [docs/FIELD-NOTES.md](docs/FIELD-NOTES.md); this is the summary.
 
+## Unreleased
+
+### Fixed
+- `--check` printed `OK` and exited 0 when the test run timed out or could not
+  start. It now fails. When no tests ran it says `OK (unproven)`.
+- `--check` counted files named under "Do NOT" as required work, so obeying
+  the list failed and breaking it passed. Commands and names such as
+  `json.loads` are no longer counted as files. A recorded work order followed
+  by no change on disk fails.
+- `--snap` refuses a folder that does not exist.
+- A model reply that is empty, null or not JSON is now an error. It could
+  crash the request or return an empty work order.
+- A project stored under a folder named `build`, `dist`, `venv` or `target`
+  was described to the model as empty.
+- `-c` with a missing folder is an error on the command line.
+
+### Security
+- The local page (`promptx-web`) accepts only `localhost` and `127.0.0.1`, and
+  only its own origin, so another web page cannot use your API key through it.
+
 ## 0.9.2 - 2026-12-05
 
 ### Changed
