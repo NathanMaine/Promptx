@@ -237,6 +237,13 @@ class Parser(unittest.TestCase):
         self.assertEqual(
             self.read("FILES:\n- app.py\n\n## VERIFICATION\n- `git diff --stat`"), ["app.py"])
 
+    def test_verification_commands_do_not_discard_the_list(self):
+        for command in ("`pytest`", "`mypy`", "`./run_tests.sh`"):
+            for head in ("## VERIFICATION", "VERIFICATION:", "**Verification**"):
+                with self.subTest(command=command, head=head):
+                    self.assertEqual(
+                        self.read(f"FILES:\n- app.py\n\n{head}\n- {command}"), ["app.py"])
+
     @unittest.skipIf(os.name != "posix" or os.geteuid() == 0, "needs file permissions")
     def test_a_folder_that_cannot_be_read_does_not_crash(self):
         with tempfile.TemporaryDirectory() as d:
@@ -321,6 +328,55 @@ class Prohibitions(unittest.TestCase):
                      "Edit `k.py`, do not rename it."):
             with self.subTest(text=text):
                 self.assertEqual(self.left(text), ["k.py"])
+
+    def test_only_one_plain_ban_is_excused(self):
+        """A second clause, an exception or another verb may be asking for work."""
+        for text in ("Do NOT patch the test, fix `k.py`.",
+                     "Do NOT edit `a.py` alone, update `k.py` too.",
+                     "Do NOT edit `a.py`, add the helper to `k.py`.",
+                     "Do NOT inline the helper (create `k.py` for it).",
+                     "Do NOT hardcode the value: define it in `k.py`.",
+                     "Do NOT edit `a.py` - put the change in `k.py`.",
+                     "Do NOT edit `a.py` \u2014 put the change in `k.py`.",
+                     "Do NOT edit `a.py` but do add `k.py`.",
+                     "Do NOT edit `a.py` and add `k.py`.",
+                     "## Do NOT\n- Patch the caller, fix `k.py`.",
+                     "Do NOT touch anything but `k.py`.",
+                     "Do NOT change files outside `k.py`.",
+                     "Do NOT touch files apart from `k.py`.",
+                     "Do NOT touch files aside from `k.py`.",
+                     "Do NOT add the helper anywhere else than `k.py`.",
+                     "Do NOT ever skip `k.py`.",
+                     "Do NOT ignore `k.py`.",
+                     "Do NOT overlook the new test `k.py`.",
+                     "Do NOT report success if `k.py` is missing.",
+                     "Do NOT finish while `k.py` is absent.",
+                     "Do NOT assume `k.py` already exists.",
+                     "Do NOT run `git add . && git commit`. Add the test in `k.py`.",
+                     "Do NOT use `a(); b()` here. Add the test in `k.py`.",
+                     "## Do NOT\n- `k.py` must be updated too."):
+            with self.subTest(text=text):
+                self.assertIn("k.py", self.left(text))
+
+    def test_common_prohibition_layouts(self):
+        for text in ("**Do NOT:** edit `k.py`.",
+                     "Do NOT modify:\n- `k.py`",
+                     "Do NOT touch:\n\n- `k.py`\n- `pkg/k.py`",
+                     "## Do NOT section\n- Edit `k.py`.",
+                     "## Don't\n- Edit `k.py`.",
+                     "5. Do NOT:\n   - edit `k.py`",
+                     "Do NOT edit `k.py`, `pkg/k.py`, or `z.py`.",
+                     "Do NOT touch `k.py` (generated).",
+                     "Do NOT edit the read-only `k.py`."):
+            with self.subTest(text=text):
+                self.assertEqual(self.left(text), [])
+
+    def test_long_lines_do_not_stall(self):
+        start = time.perf_counter()
+        self.left("Do not" + " " * 40000 + "x")
+        self.left("#" + " " * 40000 + "x")
+        self.left("Do NOT edit `a.py`" + " " * 40000 + "`b.py`")
+        self.assertLess(time.perf_counter() - start, 1)
 
     def test_the_section_ends_where_the_list_ends(self):
         head = "## Do NOT\n- Modify `a.py`.\n"

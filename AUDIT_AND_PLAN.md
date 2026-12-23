@@ -198,9 +198,14 @@ settled by it.
 The first version let the list replace every other mention. A separate reviewer
 audited it twice and found lists that were half read, and a model could also
 leave a file off; both let skipped work pass. The owner chose the two-condition
-rule instead.
+rule instead. A third pass found that the first reader of "Do NOT" excused
+sentences that asked for work; it now excuses one plain ban only.
 
 Open:
+
+- `FILES: none` turns off the "nothing changed" failure, so a wrong `none` on an
+  order that names no file in backticks passes as `OK (unproven)`. `main` failed
+  that.
 
 - **Never tried with a real model,** so how often a model writes a readable list
   is unknown.

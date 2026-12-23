@@ -360,9 +360,16 @@ still required if the steps or VERIFICATION name it, and a file that is only to
 be read counts as required too. `FILES: none` with nothing required and no change
 is reported as `OK (unproven)`.
 
-"Under Do NOT" means a sentence that starts with "Do NOT", "Do not" or "Don't",
-or the list under a "Do NOT" heading. Wording that asks for work ("do not forget",
-"except", "without", "only") is not excused.
+"Under Do NOT" means one plain ban: "Do NOT", "Do not" or "Don't", or an entry
+under such a heading, followed by a verb such as touch, edit or change and then
+nothing that could ask for work. A second clause ("Do NOT edit `a.py`, update
+`b.py`"), an exception ("except", "without", "only") or another verb ("Do NOT
+forget") is not excused. When in doubt a file stays required, so some honest
+prohibitions, such as one with a reason after a comma, still count.
+
+`FILES: none` also switches off the rule that a recorded order followed by no
+change fails. An agent that did nothing then gets `OK (unproven)` when the order
+names no file in backticks and none that the index knows.
 
 The list is ignored unless it can be read in full: one `FILES:` heading in
 capitals, then one path per line. A path may carry only a one-word note such as

@@ -569,6 +569,10 @@ _FILES_BLOCK = re.compile(
     r"(?:[ \t]*(?:[-*+]|\d{1,2}[.)]) +[`*]*[\w.@/\[\]-]+[`*]*[ \t]*(?:\n|$))+")
 
 
+_VERIFY_HEAD = re.compile(
+    r"(?:#{1,6} *)?(?:\*\*)?(?:VERIFICATION|Verification)(?:\*\*)?:?(?:\*\*)?")
+
+
 def _paths_follow(lines, known, root):
     """Is the next line a bare path bullet? Then the list did not end there."""
     for line in lines:
@@ -638,7 +642,8 @@ def files_list(text, known=(), root=None):
         if not line.strip() or _RULER.fullmatch(line.strip()):
             continue
         if _FILES_END.fullmatch(line.strip()):
-            if _paths_follow(lines[at + 1:], known, root):
+            if (not _VERIFY_HEAD.fullmatch(line.strip())
+                    and _paths_follow(lines[at + 1:], known, root)):
                 return None
             break
         b = _BULLET.fullmatch(line)
@@ -657,16 +662,35 @@ def files_list(text, known=(), root=None):
     return sorted(set(paths))
 
 
-# "Under Do NOT", for excusing a file the FILES list left off. Read narrowly: what
-# is not plainly a prohibition stays required.
+# "Under Do NOT", for excusing a file the FILES list left off. An allowlist: only
+# one plain ban is excused, and anything else stays required.
 _DONT_HEAD = re.compile(
-    r"(?:#{1,6} *)?(?:\*\*)? *(?:Do NOT|DO NOT|Do not) *(?:\*\*)? *:? *(?:\*\*)?")
-_DONT = re.compile(r"(?i)(?:\*\*)?(?:do not|don't)(?:\*\*)?:? ")
-# "do not forget ...", "touch nothing except ..." ask for work
-_ASKS_FOR_WORK = re.compile(
-    r"(?i)^\W*(?:forget|skip|omit|neglect|leave|fail|stop|just|merely)\b"
-    r"|\b(?:except|unless|without|until|before|besides|other than|instead|only)\b")
+    r"(?:#{1,6} *)?(?:\d{1,2}\. *)?(?:\*\*)? *(?:Do NOT|DO NOT|Do not|Don't)"
+    r"(?: +(?:touch|edit|modify|change|delete|section))?[ *:]*")
+_DONT = re.compile(r"(?i)(?:\*\*)?(?:do not|don't)\b[*:]* +")
+_BAN = re.compile(
+    r"(?i)\x01$|(?:touch|edit|modify|change|delete|create|add|rename|remove|rewrite"
+    r"|refactor|move|run|update|overwrite|replace|patch|introduce)\b")
+_EXCEPTION = re.compile(
+    r"(?i)\b(?:except|unless|without|until|before|besides|other than|instead)\b"
+    r"|(?<![-\w])only\b")
+# a second clause could be the request
+_SECOND_CLAUSE = re.compile(
+    "(?i)[,;:(\u2013\u2014]| - "
+    r"|\b(?:and|then|but|anything|anywhere|else|apart|aside|outside|beyond|rather|if"
+    r"|when|while)\b")
+_SPAN = re.compile(r"\x00(\d+)\x00")            # a backticked span, set aside
 _SENTENCE = re.compile(r"(?<=[.;!?])\s+")
+
+
+def _plain_ban(clause):
+    """Is this the body of one prohibition with nothing else in it?"""
+    plain = _SPAN.sub("\x01", clause).strip(" .;!?*")
+    if _EXCEPTION.search(plain):
+        return False
+    plain = re.sub(r" *\([^()\x01]*\)$", "", plain)                     # "(generated)"
+    plain = re.sub(r"\x01(?:(?: *,)?(?: +(?:or|and|nor))? *\x01)+", "\x01", plain)  # a, or b
+    return bool(_BAN.match(plain)) and not _SECOND_CLAUSE.search(plain)
 
 
 def outside_do_not(text):
@@ -674,11 +698,15 @@ def outside_do_not(text):
     out = []
     section = None      # "" just under a Do NOT heading, then its bullet shape
     for line in text.splitlines():
+        if len(line) > _MAX_LIST_LINE:          # kept, so whatever it names counts
+            section = None
+            out.append(line)
+            continue
         s = line.strip()
         if _DONT_HEAD.fullmatch(s):
             section = ""
             continue
-        b = _BULLET.fullmatch(line) if len(line) <= _MAX_LIST_LINE else None
+        b = _BULLET.fullmatch(line)
         item = False    # is this line an entry of a Do NOT section?
         if section is not None and s:
             shape = b and (b[1], "1" if b[2][0].isdigit() else b[2])
@@ -687,13 +715,19 @@ def outside_do_not(text):
             else:       # the section is over, unless it is one line of prose
                 item = section == "" and not s.startswith("#")
                 section = None
-        kept = []
-        for i, sentence in enumerate(_SENTENCE.split(b[3] if b else s)):
+        spans = []
+
+        def aside(m):
+            spans.append(m[0])
+            return f"\x00{len(spans) - 1}\x00"
+
+        kept = []       # split only outside backticks, or a span would be cut in two
+        for i, sentence in enumerate(_SENTENCE.split(re.sub(r"`[^`]*`", aside, b[3] if b else s))):
             m = _DONT.match(sentence)
             banned = sentence[m.end():] if m else sentence if item and i == 0 else None
-            if banned is None or _ASKS_FOR_WORK.search(re.sub(r"`[^`]*`", "", banned)):
+            if banned is None or not _plain_ban(banned):
                 kept.append(sentence)
-        out.append(" ".join(kept))
+        out.append(_SPAN.sub(lambda m: spans[int(m[1])], " ".join(kept)))
     return "\n".join(out)
 
 
