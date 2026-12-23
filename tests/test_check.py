@@ -100,5 +100,77 @@ class MissingFolder(CheckCase):
         self.assertNotEqual(code, 0, out)
 
 
+class SpecPaths(unittest.TestCase):
+    """Which paths the work order asks to change."""
+
+    def test_forbidden_files_are_not_required_work(self):
+        spec = ("1. Modify `src/app.py`.\n"
+                "Do not touch `config.py`.\n\n"
+                "## Do NOT\n- Modify `src/loader.py`.\n- Rewrite legacy.py.\n\n"
+                "## VERIFICATION\n1. Extend `tests/test_app.py`.\n")
+        known = ["config.py", "src/app.py", "src/loader.py", "legacy.py"]
+        self.assertEqual(I.spec_paths(spec, known), ["src/app.py", "tests/test_app.py"])
+
+    def test_do_not_list_ends_where_the_next_steps_start(self):
+        spec = "Do NOT:\n- edit `a.py`\n\n1. Create `b.py`.\n"
+        self.assertEqual(I.spec_paths(spec), ["b.py"])
+
+    def test_inline_forms(self):
+        for spec, want in [
+                ("Edit `a.py`; do NOT edit `b.py`.", ["a.py"]),
+                ("Edit `a.py` and do not change `b.py`.", ["a.py"]),
+                ("- Don't modify `b.py`.\n- Never delete `c.py`.\n", []),
+                ("**Do NOT**: rewrite `b.py`.", []),
+                ("If you don't find it, create `a.py`.", ["a.py"]),
+                ("Do not add dependencies. Edit `a.py`.", ["a.py"])]:
+            with self.subTest(spec):
+                self.assertEqual(I.spec_paths(spec), want)
+
+    def test_commands_routes_and_attribute_names_are_not_files(self):
+        spec = ("Run `python3 -m pytest tests/ -q` and `python3 -m unittest discover -s tests/`.\n"
+                "Use `json.loads`, `Task.due` and the `/api/index` route. Keep `src/`.\n"
+                "```bash\npython3 -m pytest tests/test_app.py\n```\n")
+        self.assertEqual(I.spec_paths(spec, ["tests/test_app.py"]), [])
+
+    def test_suffixes_and_dot_paths_are_kept_right(self):
+        spec = ("Edit `./src/a.py:12`, `tests/test_a.py::test_x`, `.env.example` and "
+                "`.github/workflows/ci.yml`.")
+        self.assertEqual(I.spec_paths(spec),
+                         [".env.example", ".github/workflows/ci.yml", "src/a.py",
+                          "tests/test_a.py"])
+
+    def test_known_files_match_whole_paths_only(self):
+        self.assertEqual(I.spec_paths("Edit src/app.py.", ["app.py", "src/app.py"]),
+                         ["src/app.py"])
+        self.assertEqual(I.spec_paths("Edit data.py", ["a.py"]), [])
+
+
+class SpecVerdict(CheckCase):
+    def run_check(self, spec, *changed):
+        self.write("keep.py", "y = 1\n")
+        I.scan(self.proj, self.cache)
+        I.snapshot(self.proj, self.cache, spec=spec, with_tests=False)
+        for rel in changed:
+            self.write(rel, "changed = True\n")
+        return self.cli("-c", str(self.proj), "--check", "--no-tests")
+
+    SPEC = "1. Modify `app.py`.\n\n## Do NOT\n- Modify `keep.py`.\n"
+
+    def test_obeying_do_not_passes(self):
+        code, out = self.run_check(self.SPEC, "app.py")
+        self.assertEqual(code, 0, out)
+
+    def test_breaking_do_not_fails(self):
+        code, out = self.run_check(self.SPEC, "app.py", "keep.py")
+        self.assertEqual(code, 1, out)
+        self.assertIn("! keep.py", out)
+
+    def test_a_named_dot_file_is_observed(self):
+        self.write(".env.example", "A=\n")
+        code, out = self.run_check("Edit `.env.example`.", ".env.example")
+        self.assertEqual(code, 0, out)
+        self.assertIn("[changed]   .env.example", out)
+
+
 if __name__ == "__main__":
     unittest.main()

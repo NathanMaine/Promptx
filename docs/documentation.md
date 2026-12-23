@@ -342,9 +342,12 @@ size+mtime for files over 2 MB. Content hashing matters: `touch` fakes an mtime
 change, and an agent that rewrites a file byte-identically has not changed
 anything.
 
-**Which paths the spec "named"** comes from backticked tokens in the work
-order, plus anything already in the index that appears in the text. The system
-prompt requires full relative paths, so backticks are reliable in practice.
+**Which paths the spec "named"** comes from backticked file paths in the work
+order, plus any indexed file that appears in the text. The system prompt requires
+full relative paths, so backticks are reliable in practice. Paths that appear
+only in a prohibition (the "Do NOT" list, "do not edit X") or inside a shell
+command are not counted as work to do, so changing a forbidden file shows up as
+UNSPECIFIED. A file the order only asks the agent to read still counts.
 
 **What it still cannot tell you.** If a suite was already green it stays green
 whether the agent worked or slept. Tests prove the code works; the *diff*

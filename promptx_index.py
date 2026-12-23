@@ -366,8 +366,11 @@ def _file_sha(path):
         return None
 
 
-def _walk_state(root):
-    """{relpath: {size, mtime, sha}} for everything worth watching."""
+def _walk_state(root, also=()):
+    """{relpath: {size, mtime, sha}} for everything worth watching.
+
+    also: paths to watch even though the walk skips them (the work order named
+    a dot-file, say); without this they could only ever read as UNTOUCHED."""
     root = pathlib.Path(root).resolve()
     state = {}
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
@@ -381,12 +384,16 @@ def _walk_state(root):
                 st = full.stat()
             except OSError:
                 continue
-            state[str(full.relative_to(root))] = {
-                "size": st.st_size,
-                "mtime": int(st.st_mtime),
-                "sha": _file_sha(full),
-            }
+            state[str(full.relative_to(root))] = _file_state(full, st)
+    for rel in also:
+        full = root / rel
+        if rel not in state and ".." not in rel.split("/") and full.is_file():
+            state[rel] = _file_state(full, full.stat())
     return state
+
+
+def _file_state(full, st):
+    return {"size": st.st_size, "mtime": int(st.st_mtime), "sha": _file_sha(full)}
 
 
 def run_tests(root, cmd, timeout=900):
@@ -416,24 +423,89 @@ def run_tests(root, cmd, timeout=900):
             "output": out[-4000:]}
 
 
+_FILE_EXT = CODE_EXT | DOC_EXT | CONF_EXT | {
+    ".html", ".css", ".scss", ".sql", ".xml", ".lock", ".example", ".service",
+    ".rules", ".ipynb", ".vue", ".svelte", ".proto", ".tf", ".mod", ".sum"}
+_FILE_NAMES = {".env", ".gitignore", ".dockerignore", "Dockerfile", "Makefile"}
+# "do not ...", "- Don't ...", "... and never ...": everything after it is forbidden
+_PROHIBIT = re.compile(
+    r"(?:^\W*|[,:]\s*|\b(?:and|but|please)\s+)\**(?:do\s+not|don['\u2019]t|never|avoid|leave)\b"
+    r"|\bmust\s+not\b", re.I)
+# a line that is only the "Do NOT" title of a list
+_DONOT_TITLE = re.compile(
+    r"^\s*(?:#{1,6}\s*)?\**\s*(?:do\s+not|don['\u2019]t)(?:\s+(?:section|list))?\s*\**:?\**\s*$",
+    re.I)
+_BULLET = re.compile(r"^\s*(?:[-*+]|(\d+)[.)])\s+")
+_SHELL_FENCE = re.compile(
+    r"^[ \t]*(```|~~~)[ \t]*(?:bash|sh|shell|zsh|console)\b.*?(?:^[ \t]*\1|\Z)",
+    re.M | re.S | re.I)
+
+
+def _asked_text(text):
+    """The work order without its shell blocks and without what it forbids.
+
+    Every work order carries a "Do NOT" section. Counting the files named
+    there as required work failed an agent for obeying it, and counted a
+    violation as work done.
+    """
+    kept, listing = [], None       # listing: None, "", "dash", "num" or "prose"
+    for line in _SHELL_FENCE.sub("", text).splitlines():
+        if _DONOT_TITLE.match(line):
+            listing = ""
+            continue
+        if listing is not None:
+            if not line.strip():
+                if listing == "prose":
+                    listing = None
+                continue
+            bullet = _BULLET.match(line)
+            kind = bullet and ("num" if bullet.group(1) else "dash")
+            if kind and listing in ("", kind):
+                listing = kind
+                continue
+            if listing == "prose" or (listing and line[0] in " \t"):
+                continue
+            if listing == "" and not line.lstrip().startswith("#"):
+                listing = "prose"
+                continue
+            listing = None
+        clauses = []
+        for clause in re.split(r"(?<=[.;!?])\s+", line):
+            m = _PROHIBIT.search(clause)
+            clauses.append(clause[:m.start()] if m else clause)
+        kept.append(" ".join(clauses))
+    return "\n".join(kept)
+
+
 def spec_paths(text, known=()):
-    """Repo-relative paths a work order actually names.
+    """Repo-relative paths a work order asks to change.
 
     Backticked tokens are the reliable signal; the system prompt requires full
     relative paths, and models comply. Anything already in the index counts too,
-    which catches paths mentioned in prose.
+    which catches paths mentioned in prose. Commands, routes, directories and
+    names like `json.loads` are not files, and forbidden files are not asked for.
     """
     if not text:
         return []
+    asked = _asked_text(text)
+    known = set(known)
     found = set()
-    for m in re.finditer(r"`([^`\n]{2,120})`", text):
-        tok = m.group(1).strip().strip(",.;:")
-        if " " in tok and "/" not in tok:
+    for m in re.finditer(r"`([^`\n]{2,120})`", asked):
+        tok = m.group(1).strip().strip(",;:").rstrip(".")
+        tok = re.sub(r"(?:::[\w\[\].:-]+|:\d+(?:[-:]\d+)?)$", "", tok)   # a.py:12, t.py::test
+        tok = re.sub(r"^(?:\./)+", "", tok)
+        if (re.search(r"\s|[|;&$<>*{}=]", tok) or tok.startswith(("/", "~", "-"))
+                or ".." in tok.split("/")):
             continue
-        if "/" in tok or re.search(r"\.\w{1,5}$", tok):
-            found.add(tok.lstrip("./"))
+        base = tok.rsplit("/", 1)[-1]
+        if (base in _FILE_NAMES or os.path.splitext(base)[1].lower() in _FILE_EXT
+                or ("/" in tok and re.search(r"\.\w{1,10}$", base))):
+            found.add(tok)
+    # a path inside a backticked command is not a request to change it
+    prose = re.sub(r"`([^`\n]*\s[^`\n]*)`",
+                   lambda m: m.group(0) if m.group(1).strip() in known else " ", asked)
     for k in known:
-        if k in text:
+        if re.search(r"(?<![\w./-])(?:\./)?" + re.escape(k) + r"(?![\w/-]|\.\w)", prose):
             found.add(k)
     return sorted(found)
 
@@ -446,13 +518,14 @@ def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
     idx = index or load_index(root, cache_dir) or {}
     cmd = test_command(idx) if idx else None
 
+    named = spec_paths(spec, (idx.get("files") or {}).keys())
     snap = {
         "root": str(root),
         "taken_at": int(time.time()),
         "vcs": idx.get("vcs"),
-        "files": _walk_state(root),
+        "files": _walk_state(root, also=named),
         "spec": spec,
-        "spec_files": spec_paths(spec, (idx.get("files") or {}).keys()),
+        "spec_files": named,
         "tests": run_tests(root, cmd) if (with_tests and cmd) else None,
     }
     try:
@@ -500,7 +573,7 @@ def compare(root, cache_dir, with_tests=True):
         return {"error": f"the folder no longer exists: {root}"}
 
     idx = load_index(root, cache_dir) or {}
-    after_files = _walk_state(root)
+    after_files = _walk_state(root, also=before.get("spec_files") or ())
     modified, added, deleted = _changed(before["files"], after_files)
     touched = set(modified) | set(added) | set(deleted)
 
