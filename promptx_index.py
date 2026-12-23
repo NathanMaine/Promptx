@@ -425,68 +425,61 @@ def run_tests(root, cmd, timeout=900):
 
 _FILE_EXT = CODE_EXT | DOC_EXT | CONF_EXT | {
     ".html", ".css", ".scss", ".sql", ".xml", ".lock", ".example", ".service",
-    ".rules", ".ipynb", ".vue", ".svelte", ".proto", ".tf", ".mod", ".sum"}
+    ".rules", ".ipynb", ".vue", ".svelte", ".proto", ".tf", ".mod", ".sum",
+    ".ps1", ".bat", ".kts", ".m", ".mm", ".scala", ".lua", ".dart", ".ex", ".exs",
+    ".zig", ".nix", ".properties", ".gradle", ".csv", ".svg", ".cmake", ".jsonl",
+    ".astro", ".mdx"}
 _FILE_NAMES = {".env", ".gitignore", ".dockerignore", "Dockerfile", "Makefile"}
-# Which paths are off limits. The rule of thumb: missing a required file is the
-# worse error (an agent that did nothing would pass), so a path is excluded only
-# on a clear prohibition: a "Do NOT" section, or "do not <change> ...".
-_VERB = (r"(?:modify|edit|touch|change|rewrite|delete|remove|overwrite|create|add|"
-         r"rename|move|refactor|update|alter|replace)")
-_PROHIBIT = re.compile(
-    r"(?:\b(?:do\s+not|don['\u2019]t|never|must\s+not|should\s+not)\**\s*:?\**\s*"
-    r"(?:(?:also|ever|directly)\s+)?" + _VERB +
-    r"(?:\s*(?:,|/|\bor\b|\band\b)\s*" + _VERB + r")*\b"
-    r"|\bavoid\s+(?:modifying|editing|touching|changing)\b"
-    r"|\bno\s+(?:changes?|edits?|modifications?)\s+to\b)", re.I)
-# where a prohibition stops and the order asks for something again
-_RESUMES = re.compile(
-    r"\b(?:but|except|besides|instead|unless|other\s+than|when|while|because)\b"
-    r"|(?:[,:]|\s[-\u2013]|\s(?:and|then)\b)\s*(?:(?:then|instead|do)\s+)?"
-    r"(?:add|put|use|update|edit|modify|create|write|fix|implement)\b", re.I)
-# the path comes first: "`a.py` must not be modified", "keep `a.py` unchanged"
-_PATH = r"(?:`[^`\n]{1,120}`|(?<![\w./-])[\w./-]{0,120}\w\.\w+)"
-_PATHS = _PATH + r"(?:\s*(?:,|\band\b)\s*" + _PATH + r"){0,10}"
-_SPARED = re.compile(
-    r"\b(?:keep|leave)\s+" + _PATHS + r"\s+(?:unchanged|untouched|alone|as[- ]is)\b"
-    r"|" + _PATHS + r"\s*(?:[:(]|\s-)?\s*"
-    r"(?:(?:must|should)\s+not\s+be\s+(?:modified|edited|changed|touched|deleted|rewritten)"
-    r"|(?:must|should)\s+not\s+change\b"
-    r"|(?:must\s+)?(?:stays?|remains?)\s+(?:unchanged|untouched)"
-    r"|(?:do\s+not|don['\u2019]t)\s+" + _VERB +
-    r"(?:\s+(?:it|this(?:\s+file)?))?(?=\s*(?:[).;,!]|$)))", re.I)
-_DONOT = r"\**\s*(?:do\s+not|don['\u2019]ts?)\b(?!\s+forget)"
-# "## 4. Do NOT (likely wrong turns)", and "Do NOT:" above a list
-_DONOT_HEADING = re.compile(r"^\s*#{1,6}\s*(?:\d+[.)]\s*)?" + _DONOT + r"[^`]*$", re.I)
-_DONOT_LABEL = re.compile(
-    r"^\s*(?:\d+[.)]\s*)?" + _DONOT +
-    r"(?:[^`.\n]{0,60}:\**|(?:\s+(?:section|list))?\**:?\**)\s*$", re.I)
-_DONOT_TAG = re.compile(r"<(do[_-]?not|dont|forbidden)>.*?(?:</\1>|\Z)", re.I | re.S)
+# Which paths are off limits. Missing a required file is the worse error (an
+# agent that did nothing would pass), and English clauses cannot be split
+# reliably, so a path is left out in only two unmistakable shapes: under a
+# "Do NOT" title, or in a sentence that is nothing but the prohibition.
+# Anything else counts as named.
+_VERB = (r"(?:modify|edit|touch|change|rewrite|reformat|delete|remove|overwrite|"
+         r"create|rename|move|refactor|update|replace|make (?:any )?changes to)")
+# a negated list ends in "or"; "do not refactor, edit x" asks for an edit
+_VERBS = _VERB + r"(?:(?:, " + _VERB + r"){0,4},? or " + _VERB + r"|/" + _VERB + r")?"
+_PATH = r"(?:`[^`\n]{1,120}`|[\w./-]{0,120}\w\.\w+)"
+_PATHS = _PATH + r"(?:(?:, ?(?:or |and )?| or | and )" + _PATH + r"){0,10}"
+_NOT = r"(?:do not|don['\u2019]t|never|must not|should not|shall not)"
+_ONLY_FORBIDS = re.compile(
+    r"(?:(?:(?:you|the agent|the change) )?" + _NOT + r":? " + _VERBS + " " + _PATHS +
+    r"|no (?:changes|edits|modifications) to " + _PATHS +
+    r"|(?:keep|leave) " + _PATHS + r" (?:unchanged|untouched|alone|as[- ]is)"
+    r"|" + _PATHS + r"(?:"
+    r" (?:must|should|shall) not (?:be (?:modified|edited|changed|touched|deleted|rewritten)|change)"
+    r"| (?:(?:must|should|shall) )?(?:stays?|remains?) (?:unchanged|untouched)"
+    r"|(?::| -)? " + _NOT + " " + _VERB + r"(?: it| this file)?"
+    r"| \(" + _NOT + " " + _VERB + r"(?: it| this file)?\)))[.!;]?",
+    re.I)
+_DONOT_TITLE = re.compile(
+    r"(?:do not|don['\u2019]ts?|do nots)(?: section| list| do any of the following"
+    r"| (?:modify|edit|touch|change)(?: these(?: files)?)?)?"
+    r"|(?:files )?you must not (?:modify|edit|touch|change)", re.I)
 _BULLET = re.compile(r"^\s*(?:[-*+]|(\d+)[.)])\s+")
 _SHELL_FENCE = re.compile(
     r"^[ \t]*(```|~~~)[ \t]*(?:bash|sh|shell|zsh|console)\b.*?(?:^[ \t]*\1|\Z)",
     re.M | re.S | re.I)
-# a command written outside a shell fence: cut from the command word onward
+# a bare command outside a shell fence: cut from the command word onward. A
+# line with backticks is an instruction that mentions things, so it is kept.
 _COMMAND = re.compile(
     r"(^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:[Rr]un:?[ \t]+)?(?:\$[ \t]+)?)"
-    r"(?:python3?|pytest|npm|npx|pnpm|yarn|cargo test|go test|git|ruff|mypy|bash|sh)[ \t].*$",
-    re.M)
+    r"(?:python3?|pytest|npm|npx|pnpm|yarn|cargo test|go test|git|ruff|mypy|bash|sh)"
+    r"[ \t][^`\n]*$", re.M)
 
 
-def _without_forbidden(clause):
-    """One sentence, minus whatever it forbids."""
-    clause = _SPARED.sub(" ", clause)
-    kept, pos = [], 0
-    while True:
-        m = _PROHIBIT.search(clause, pos)
-        if not m:
-            kept.append(clause[pos:])
-            break
-        kept.append(clause[pos:m.start()])
-        again = _RESUMES.search(clause, m.end())
-        if not again:
-            break
-        pos = again.start()
-    return " ".join(kept)
+def _bare(line):
+    """A line or sentence without its markdown dressing, single-spaced."""
+    text = " ".join(line.replace("**", "").split())
+    return re.sub(r"^(?:(?:#{1,6}|[-*+>]|R?\d{1,3}[.)]) )+", "", text)
+
+
+def _is_donot_title(line):
+    text = _bare(line)
+    if text.lower() in ("<do_not>", "<do-not>", "<donot>"):
+        return True
+    text = re.sub(r" ?\([^()`]{0,60}\)", "", text).rstrip(": ")
+    return bool(_DONOT_TITLE.fullmatch(text))
 
 
 def _asked_text(text):
@@ -496,32 +489,29 @@ def _asked_text(text):
     there as required work failed an agent for obeying it, and counted a
     violation as work done.
     """
-    text = _COMMAND.sub(r"\1", _DONOT_TAG.sub(" ", _SHELL_FENCE.sub("", text)))
     kept = []
-    listing, kind, blank = None, "", False     # inside a Do NOT section
-    for line in text.splitlines():
-        heading = _DONOT_HEADING.match(line)
-        if heading or _DONOT_LABEL.match(line):
-            listing, kind, blank = "heading" if heading else "label", "", False
+    item = None   # in a "Do NOT" section: () before its first line, then (indent, kind)
+    for line in _COMMAND.sub(r"\1", _SHELL_FENCE.sub("", text)).splitlines():
+        if _is_donot_title(line):
+            item = ()
             continue
-        if listing:
+        if item is not None:
             if not line.strip():
-                if kind and listing == "label":
-                    listing = None
-                blank = True
+                item = None if item else ()
                 continue
-            if not re.match(r"\s*#{1,6}\s", line):
-                bullet = _BULLET.match(line)
-                this = ("num" if bullet.group(1) else "dash") if bullet else "text"
-                if kind and line[0] in " \t":
+            bullet = _BULLET.match(line)
+            here = (len(line) - len(line.lstrip()),
+                    ("num" if bullet.group(1) else "dash") if bullet else "text")
+            if not line.lstrip().startswith(("#", "<")):
+                if not item:
+                    item = here
                     continue
-                if not kind or (this == kind and not (this == "text" and blank)):
-                    kind, blank = this, False
+                if here[0] > item[0] or here == item:
                     continue
-            listing = None
+            item = None
         kept.append(" ".join(
-            _without_forbidden(c) for c in
-            re.split(r"(?<=[.;!?])(?<!e\.g\.)(?<!i\.e\.)\s+", line)))
+            sentence for sentence in re.split(r"(?<=[.;!?])\s+", line)
+            if not _ONLY_FORBIDS.fullmatch(_bare(sentence))))
     return "\n".join(kept)
 
 
@@ -545,6 +535,8 @@ def spec_paths(text, known=(), root=None):
     # every span is matched, however short, so the backticks stay paired
     for m in re.finditer(r"`([^`\n]*)`", asked):
         tok = m.group(1).strip().strip(",;:").rstrip(".")
+        if len(tok) > 200:
+            continue
         tok = re.sub(r"(?:::[\w\[\].:-]+|:\d+(?:[-:]\d+)?)$", "", tok)   # a.py:12, t.py::test
         tok = re.sub(r"^(?:\./)+", "", tok)
         if not 2 <= len(tok) <= 120 or tok.startswith(("/", "~", "-")) or ".." in tok.split("/"):

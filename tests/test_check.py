@@ -119,7 +119,7 @@ class SpecPaths(unittest.TestCase):
     def test_inline_forms(self):
         for spec, want in [
                 ("Edit `a.py`; do NOT edit `b.py`.", ["a.py"]),
-                ("Edit `a.py` and do not change `b.py`.", ["a.py"]),
+                ("Edit `a.py` and do not change `b.py`.", ["a.py", "b.py"]),
                 ("- Don't modify `b.py`.\n- Never delete `c.py`.\n", []),
                 ("**Do NOT**: rewrite `b.py`.", []),
                 ("If you don't find it, create `a.py`.", ["a.py"]),
@@ -193,7 +193,7 @@ class SpecPathsReview(unittest.TestCase):
              ["app.py", "tests/test_app.py"]),
             ("Avoid duplication: move the helper into `config.py` and update `app.py`.",
              ["app.py", "config.py"]),
-            ("Do not modify `b.py`, but do update `app.py`.", ["app.py"]),
+            ("Do not modify `b.py`, but do update `app.py`.", ["app.py", "b.py"]),
             ("If the file is missing, do not fail: create `app.py`.", ["app.py"]),
             ("Do not create a new file: add it to `app.py`.", ["app.py"]),
             ("Do not add a helper module, put it in `app.py`.", ["app.py"]),
@@ -220,7 +220,6 @@ class SpecPathsReview(unittest.TestCase):
             "## Don'ts\n- Modify `config.py`.",
             "Do NOT do any of the following:\n- Modify `config.py`.",
             "2) Do not modify `config.py`.",
-            "Do not modify other modules (e.g. `config.py`).",
             "`config.py` must not be modified.",
             "Keep `config.py` unchanged.",
             "- `config.py`: do not touch.",
@@ -252,6 +251,62 @@ class SpecPathsClauses(unittest.TestCase):
         start = time.monotonic()
         I.spec_paths(", ".join(["a.py"] * 4000) + " must not be modified", KNOWN)
         I.spec_paths("a." * 4000 + " unchanged", KNOWN)
+        self.assertLess(time.monotonic() - start, 1.5)
+
+
+class SpecPathsNeverLosesAFile(unittest.TestCase):
+    """Second review: mixed sentences must keep every path in them."""
+
+    def test_how_not_to_edit_a_file_does_not_drop_it(self):
+        for spec in ("Fix the bug in `app.py`: do not refactor.",
+                     "1. Edit `app.py` (do not rewrite).",
+                     "1. Refactor; the public API of `app.py` must remain unchanged.",
+                     "1. Update `app.py` - do not rename.",
+                     "2. Do not create a second parser, extend the one in `app.py`.",
+                     "Do not hardcode the values, move them into these files:\n- `app.py`",
+                     "bash handling in `app.py` needs a guard."):
+            with self.subTest(spec):
+                self.assertEqual(I.spec_paths(spec, KNOWN), ["app.py"])
+
+    def test_a_following_instruction_is_not_part_of_the_verb_list(self):
+        for spec in ("Do not refactor, edit `app.py`.", "Do not rename and update `app.py`."):
+            with self.subTest(spec):
+                self.assertEqual(I.spec_paths(spec, KNOWN), ["app.py"])
+
+    def test_an_instruction_ending_in_a_colon_is_not_a_do_not_title(self):
+        spec = ("1. Edit `app.py`.\n2. Don't stop there; also update these:\n"
+                "   - `tests/test_app.py`\n   - `README.md`")
+        self.assertEqual(I.spec_paths(spec, KNOWN),
+                         ["README.md", "app.py", "tests/test_app.py"])
+
+    def test_a_do_not_list_under_a_bullet_ends_at_the_next_bullet(self):
+        spec = "- **Do NOT:**\n  - Modify `config.py`.\n- Edit `app.py`."
+        self.assertEqual(I.spec_paths(spec, KNOWN), ["app.py"])
+
+    def test_more_ways_of_forbidding_a_file(self):
+        for forbidding in (
+                "Do NOT: reformat `config.py`.",
+                "Do not make changes to `config.py`.",
+                "<constraints>\n- Do NOT modify:\n  - `config.py`\n</constraints>",
+                "Files you must not modify:\n- `config.py`",
+                "- **Do NOT:**\n  - Modify `config.py`.",
+                "R2. The change shall not modify `config.py`."):
+            with self.subTest(forbidding):
+                self.assertEqual(I.spec_paths("Edit `app.py`.\n\n" + forbidding, KNOWN),
+                                 ["app.py"])
+
+    def test_a_mixed_prohibition_stays_counted(self):
+        """Known limit, on purpose: never cut a sentence that might ask for work."""
+        for spec in ("Do NOT add features or modify `config.py`.",
+                     "Do not modify other modules (e.g. `config.py`)."):
+            with self.subTest(spec):
+                self.assertEqual(I.spec_paths(spec, KNOWN), ["config.py"])
+
+    def test_runs_of_spaces_do_not_stall_the_parser(self):
+        import time
+        start = time.monotonic()
+        for spec in ("do not" + " " * 20000 + "x", "`a.py`" + " " * 20000 + "x"):
+            I.spec_paths(spec, KNOWN)
         self.assertLess(time.monotonic() - start, 1.5)
 
 

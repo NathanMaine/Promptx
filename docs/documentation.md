@@ -349,12 +349,13 @@ anything.
 **Which paths the spec "named"** comes from backticked file paths in the work
 order, plus any indexed file that appears in the text. The system prompt requires
 full relative paths, so backticks are reliable in practice. A path is left out
-only when the order clearly forbids it (a "Do NOT" section, "do not edit X",
-"keep X unchanged") or when it appears inside a command. Changing a forbidden
-file then shows up as UNSPECIFIED. This is pattern matching on English, so read
-the SPEC NAMED list: an unusual phrasing can be read the wrong way, and a file
-the order only asks the agent to read still counts. A recorded work order
-followed by no change on disk always fails.
+only when it sits under a "Do NOT" title, when its sentence is nothing but a
+prohibition ("Do not edit `x`.", "Keep `x` unchanged."), or when it appears
+inside a command. Changing such a file then shows up as UNSPECIFIED. A sentence
+that does anything else keeps all its paths ("Do not add features or modify
+`x`" still counts `x`), as does a file the order only asks the agent to read, so
+read the SPEC NAMED list. A recorded work order followed by no change on disk
+always fails.
 
 **What it still cannot tell you.** If a suite was already green it stays green
 whether the agent worked or slept. Tests prove the code works; the *diff*
