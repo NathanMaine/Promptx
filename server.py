@@ -191,6 +191,7 @@ must contain. A missing sibling module is the single most common cause of \
 import-error loops.
 3. State the order of operations. Create dependencies BEFORE the files that \
 import them.
+3b. Immediately before the VERIFICATION section, add one section headed exactly `FILES:` listing every file the agent must create, change or delete, one full relative path per line as a `- path` bullet. Nothing else goes in it: no files that are only read, run or left alone. If no file changes, write `FILES: none`.
 4. End with a VERIFICATION section the agent cannot fake:
    - Give exact commands. Prefer `python3` over `python`; `python` is often absent.
    - Run the WHOLE suite, never a single test file.

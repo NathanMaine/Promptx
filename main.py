@@ -85,6 +85,7 @@ must contain. A missing sibling module is the single most common cause of \
 import-error loops.
 3. State the order of operations. Create dependencies BEFORE the files that \
 import them.
+3b. Immediately before the VERIFICATION section, add one section headed exactly `FILES:` listing every file the agent must create, change or delete, one full relative path per line as a `- path` bullet. Nothing else goes in it: no files that are only read, run or left alone. If no file changes, write `FILES: none`.
 4. End with a VERIFICATION section the agent cannot fake:
    - Give exact commands. Prefer `python3` over `python`; `python` is often absent.
    - Run the WHOLE suite, never a single test file.
@@ -413,7 +414,8 @@ def main():
         src = "clipboard spec" if spec else "no spec (baseline only)"
         t = snap["tests"]["summary"] if snap["tests"] else "not run"
         print(f"snapshot: {len(snap['files'])} files · {src} · "
-              f"{len(snap['spec_files'])} path(s) named · tests: {t}")
+              f"{len(snap['spec_files'])} path(s) "
+              f"{'in the FILES list' if snap['listed'] else 'named'} · tests: {t}")
         print(f"when the agent is done:  promptx -c {args.context!r} --check")
         return 0
 
@@ -451,7 +453,8 @@ def main():
                                       with_tests=not args.no_tests, index=idx)
         n = len(snap["spec_files"])
         print(f"\n\033[2m── snapshot: {len(snap['files'])} files, "
-              f"{n} path(s) parsed from this work order"
+              f"{n} path(s) "
+              f"{'in the FILES list' if snap['listed'] else 'parsed from this work order'}"
               f"{'' if snap['tests'] is None else ', tests: ' + snap['tests']['summary']}"
               f"\033[0m", file=sys.stderr)
         print(f"\033[2m   when the agent is done:  promptx -c {args.context} --check\033[0m",

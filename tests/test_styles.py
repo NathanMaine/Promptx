@@ -553,14 +553,20 @@ class ExpandWiring(unittest.TestCase):
         ns = {}
         start = old.index('SYSTEM = """')
         exec(old[start:old.index("\ndef ", start)], ns)
-        # After 0.9.0 the em dashes became plain punctuation (five swaps), and
-        # rule 6 gained a no-em-dash sentence. Any other drift still fails.
+        # After 0.9.0 the em dashes became plain punctuation (five swaps), rule 6
+        # gained a no-em-dash sentence, and rule 3b added the FILES: list.
+        # Any other drift still fails.
         swaps = (
             ("over `python` \u2014 `python`", "over `python`; `python`"),
             ("VERBATIM \u2014 not summarized", "VERBATIM, not summarized"),
             ("the work \u2014 it only proves", "the work; it only proves"),
             ("you chose>  \u2014 one line, so", "you chose>  (one line), so"),
             ("file first \u2014 naming it", "file first, naming it"),
+            ("import them.\n", "import them.\n3b. Immediately before the VERIFICATION section, add one section headed "
+             "exactly `FILES:` listing every file the agent must create, change or delete, "
+             "one full relative path per line as a `- path` bullet. Nothing else goes in "
+             "it: no files that are only read, run or left alone. If no file changes, "
+             "write `FILES: none`.\n"),
             ("not padded.\n", "not padded. Never use the em dash character (U+2014); "
              "use a colon, comma, semicolon, period or parentheses instead.\n"),
         )

@@ -537,6 +537,91 @@ def spec_paths(text, known=(), root=None):
     return sorted(found)
 
 
+# The FILES: list a work order ends its steps with. A half-read list would excuse
+# work the order asked for, so anything unexpected discards the whole list and
+# every mentioned path counts again.
+_FILES_HEAD = re.compile(
+    r"(?:#{1,6} *)?(?:\*\*)? *FILES *(?:\*\*)? *(?::(?: *\*\*)?(?P<rest>.*))?")
+# what may follow the last entry
+_FILES_END = re.compile(
+    r"#{1,6} |(?:-{3,}|\*{3,})$"
+    r"|(?:\*\*)?(?:VERIFICATION|Verification|Do NOT|Do not|STOP RULES)\b")
+_BULLET = re.compile(r"( *)([-*+]|\d{1,2}[.)]) +(.+?) *")
+_ENTRY = re.compile(
+    r"(?:\*\*)?(?:`(?P<tick>[^`]+)`|(?P<bare>[^\s`,()]+?))(?:\*\*)?"
+    r"(?P<note> *\(.*\)|:(?: .*)?| +- .*)?")
+# a note that names another file means the entry holds more than one
+_NAMES_A_PATH = re.compile(r"[/\\`]|\w\.[A-Za-z]|\b[A-Z]\w*file\b|\bLICENSE\b")
+_NONE = re.compile(r"(?i)none\.?(?: *\([^)`/]*\))?\.?")
+
+
+def _listed_path(item, known, root):
+    """The one path a list entry states, or None if it is not plainly one."""
+    m = _ENTRY.fullmatch(item)
+    if not m or _NAMES_A_PATH.search(m.group("note") or ""):
+        return None
+    tok = (m.group("tick") or m.group("bare")).strip()
+    tok = re.sub(r"::[\w\[\].:-]+$|:\d+(?:[-:]\d+)?$", "", tok).rstrip(".")
+    if root is not None:
+        tok = tok.removeprefix(f"{root}/")
+    tok = re.sub(r"^(?:\./)+", "", tok)
+    if (not tok or tok.startswith(("/", "~")) or tok.endswith("/") or ".." in tok.split("/")
+            or tok.lower() == "n/a" or any(c in tok for c in "*?<>{}\\")
+            or (root is not None and (root / tok).is_dir())):
+        return None
+    there = tok in known or bool(root and (root / tok).is_file())
+    if " " in tok and "/" not in tok and not there:
+        return None
+    if (m.group("bare") and "/" not in tok and "." not in tok and not there
+            and not re.fullmatch(r"[A-Z]\w*file|LICENSE|NOTICE", tok)):
+        return None
+    return tok
+
+
+def files_list(text, known=(), root=None):
+    """The files a work order says must change: [] for "none", or None when it
+    has no list that can be read in full."""
+    if not text or "was CUT OFF at the token limit" in text:
+        return None
+    lines = text.split(_LINT_TITLE)[0].splitlines()
+    # a stage is pasted on its own; one stage's list would excuse the others
+    if any(re.match(r"(?i)\W{0,8}stage +\d", line) for line in lines):
+        return None
+    heads = [(i, m) for i, line in enumerate(lines)
+             if (m := _FILES_HEAD.fullmatch(line.strip()))]
+    if len(heads) != 1:
+        return None
+    start, head = heads[0]
+    root = pathlib.Path(root) if root is not None else None
+    known = set(known)
+
+    rest = (head.group("rest") or "").strip()
+    items, shape = [], None
+    if rest:
+        if not (_NONE.fullmatch(rest) or re.fullmatch(r"`[^`]+`(?: *, *`[^`]+`)*\.?", rest)):
+            return None
+        items = ["none"] if _NONE.fullmatch(rest) else re.findall(r"`[^`]+`", rest)
+    for line in lines[start + 1:]:
+        if not line.strip():
+            continue
+        if _FILES_END.match(line.strip()):
+            break
+        b = _BULLET.fullmatch(line)
+        if not b or rest:
+            return None
+        this = (b.group(1), "1" if b.group(2)[0].isdigit() else b.group(2))
+        if shape not in (None, this):       # nested, or a different list
+            return None
+        shape = this
+        items.append(b.group(3))
+    if len(items) == 1 and _NONE.fullmatch(items[0]):
+        return []
+    paths = [_listed_path(i, known, root) for i in items]
+    if not paths or None in paths or any(_NONE.fullmatch(p) for p in paths):
+        return None
+    return sorted(set(paths))
+
+
 def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
     """Record the baseline: file state, the spec, and the current test result."""
     root = pathlib.Path(root).resolve()
@@ -545,14 +630,19 @@ def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
     idx = index or load_index(root, cache_dir) or {}
     cmd = test_command(idx) if idx else None
 
-    named = spec_paths(spec, (idx.get("files") or {}).keys(), root=root)
-    files = _walk_state(root, also=named)
+    known = (idx.get("files") or {}).keys()
+    mentioned = spec_paths(spec, known, root=root)
+    listed = files_list(spec, known, root=root)
+    named = mentioned if listed is None else listed       # what must change
+    others = sorted(set(mentioned) - set(named))
+    watched = sorted(set(named) | set(others))            # a forbidden edit must show
+    files = _walk_state(root, also=watched)
     tests = run_tests(root, cmd) if (with_tests and cmd) else None
     if tests:
         # a named file the test run itself wrote (a build) is not the agent's
         # work. Only named files: any other edit made meanwhile must still show.
-        after = _walk_state(root, also=named)
-        files.update({p: after[p] for p in named if p in after})
+        after = _walk_state(root, also=watched)
+        files.update({p: after[p] for p in watched if p in after})
     snap = {
         "root": str(root),
         "taken_at": int(time.time()),
@@ -560,6 +650,8 @@ def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
         "files": files,
         "spec": spec,
         "spec_files": named,
+        "listed": listed is not None,
+        "mentioned": others,
         "tests": tests,
     }
     try:
@@ -607,7 +699,8 @@ def compare(root, cache_dir, with_tests=True):
         return {"error": f"the folder no longer exists: {root}"}
 
     idx = load_index(root, cache_dir) or {}
-    after_files = _walk_state(root, also=before.get("spec_files") or ())
+    after_files = _walk_state(root, also=(before.get("spec_files") or [])
+                              + (before.get("mentioned") or []))
     modified, added, deleted = _changed(before["files"], after_files)
     touched = set(modified) | set(added) | set(deleted)
 
@@ -626,6 +719,8 @@ def compare(root, cache_dir, with_tests=True):
         "elapsed_s": int(time.time()) - before["taken_at"],
         "had_spec": bool(before.get("spec")),
         "modified": modified, "added": added, "deleted": deleted,
+        "listed": bool(before.get("listed")),
+        "also_mentioned": [p for p in before.get("mentioned") or [] if p not in touched],
         "spec_named": sorted(named),
         "spec_done": done,
         "spec_untouched": untouched,
@@ -658,7 +753,7 @@ def problems(rep):
     elif ta and ta.get("returncode") != 0:
         found.append("tests are failing")
     changed = rep["modified"] or rep["added"] or rep["deleted"]
-    if rep["had_spec"] and not rep["spec_named"] and not changed:
+    if rep["had_spec"] and not rep.get("listed") and not rep["spec_named"] and not changed:
         # no paths parsed, so "untouched" cannot catch an agent that did nothing
         found.append("nothing changed in any watched file since the work order "
                      "was recorded (dot-files and skipped folders are not watched)")
@@ -676,14 +771,23 @@ def format_report(rep):
     L.append("")
 
     if rep["had_spec"]:
-        L.append(f"SPEC NAMED {len(rep['spec_named'])} PATH(S)")
+        source = ("from the FILES list" if rep.get("listed")
+                  else "no readable FILES list, so every file mentioned counts")
+        L.append(f"SPEC NAMED {len(rep['spec_named'])} PATH(S)  ({source})")
         for p in rep["spec_done"]:
             L.append(f"  [changed]   {p}")
         for p in rep["spec_untouched"]:
             L.append(f"  [UNTOUCHED] {p}   <- named in the spec, never changed")
         if not rep["spec_named"]:
-            L.append("  (no paths parsed out of the work order)")
+            L.append("  (the FILES list says none)" if rep.get("listed")
+                     else "  (no paths parsed out of the work order)")
         L.append("")
+        if rep.get("also_mentioned"):
+            L.append(f"ALSO MENTIONED ({len(rep['also_mentioned'])}) "
+                     f"- not in the FILES list, so not required")
+            for p in rep["also_mentioned"]:
+                L.append(f"  ? {p}")
+            L.append("")
     else:
         L.append("No spec was recorded with this snapshot "
                  "(use --snap together with a request).")
@@ -741,6 +845,9 @@ def format_report(rep):
     failed = problems(rep)
     if failed:
         L.append("FAIL: " + "; ".join(failed))
+    elif rep.get("listed") and not rep["spec_named"] and not total:
+        L.append("OK (unproven): the work order lists no files to change, and none "
+                 "changed. Nothing here shows the task was done.")
     elif not ta:
         L.append("OK (unproven): tests were not run, so only the file changes "
                  "were checked.")
