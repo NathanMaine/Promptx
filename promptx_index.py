@@ -427,83 +427,143 @@ _FILE_EXT = CODE_EXT | DOC_EXT | CONF_EXT | {
     ".html", ".css", ".scss", ".sql", ".xml", ".lock", ".example", ".service",
     ".rules", ".ipynb", ".vue", ".svelte", ".proto", ".tf", ".mod", ".sum"}
 _FILE_NAMES = {".env", ".gitignore", ".dockerignore", "Dockerfile", "Makefile"}
-# "do not ...", "- Don't ...", "... and never ...": everything after it is forbidden
+# Which paths are off limits. The rule of thumb: missing a required file is the
+# worse error (an agent that did nothing would pass), so a path is excluded only
+# on a clear prohibition: a "Do NOT" section, or "do not <change> ...".
+_VERB = (r"(?:modify|edit|touch|change|rewrite|delete|remove|overwrite|create|add|"
+         r"rename|move|refactor|update|alter|replace)")
 _PROHIBIT = re.compile(
-    r"(?:^\W*|[,:]\s*|\b(?:and|but|please)\s+)\**(?:do\s+not|don['\u2019]t|never|avoid|leave)\b"
-    r"|\bmust\s+not\b", re.I)
-# a line that is only the "Do NOT" title of a list
-_DONOT_TITLE = re.compile(
-    r"^\s*(?:#{1,6}\s*)?\**\s*(?:do\s+not|don['\u2019]t)(?:\s+(?:section|list))?\s*\**:?\**\s*$",
-    re.I)
+    r"(?:\b(?:do\s+not|don['\u2019]t|never|must\s+not|should\s+not)\**\s*:?\**\s*"
+    r"(?:(?:also|ever|directly)\s+)?" + _VERB +
+    r"(?:\s*(?:,|/|\bor\b|\band\b)\s*" + _VERB + r")*\b"
+    r"|\bavoid\s+(?:modifying|editing|touching|changing)\b"
+    r"|\bno\s+(?:changes?|edits?|modifications?)\s+to\b)", re.I)
+# where a prohibition stops and the order asks for something again
+_RESUMES = re.compile(
+    r"\b(?:but|except|besides|instead|unless|other\s+than|when|while|because)\b"
+    r"|(?:[,:]|\s[-\u2013]|\s(?:and|then)\b)\s*(?:(?:then|instead|do)\s+)?"
+    r"(?:add|put|use|update|edit|modify|create|write|fix|implement)\b", re.I)
+# the path comes first: "`a.py` must not be modified", "keep `a.py` unchanged"
+_PATH = r"(?:`[^`\n]{1,120}`|(?<![\w./-])[\w./-]{0,120}\w\.\w+)"
+_PATHS = _PATH + r"(?:\s*(?:,|\band\b)\s*" + _PATH + r"){0,10}"
+_SPARED = re.compile(
+    r"\b(?:keep|leave)\s+" + _PATHS + r"\s+(?:unchanged|untouched|alone|as[- ]is)\b"
+    r"|" + _PATHS + r"\s*(?:[:(]|\s-)?\s*"
+    r"(?:(?:must|should)\s+not\s+be\s+(?:modified|edited|changed|touched|deleted|rewritten)"
+    r"|(?:must|should)\s+not\s+change\b"
+    r"|(?:must\s+)?(?:stays?|remains?)\s+(?:unchanged|untouched)"
+    r"|(?:do\s+not|don['\u2019]t)\s+" + _VERB +
+    r"(?:\s+(?:it|this(?:\s+file)?))?(?=\s*(?:[).;,!]|$)))", re.I)
+_DONOT = r"\**\s*(?:do\s+not|don['\u2019]ts?)\b(?!\s+forget)"
+# "## 4. Do NOT (likely wrong turns)", and "Do NOT:" above a list
+_DONOT_HEADING = re.compile(r"^\s*#{1,6}\s*(?:\d+[.)]\s*)?" + _DONOT + r"[^`]*$", re.I)
+_DONOT_LABEL = re.compile(
+    r"^\s*(?:\d+[.)]\s*)?" + _DONOT +
+    r"(?:[^`.\n]{0,60}:\**|(?:\s+(?:section|list))?\**:?\**)\s*$", re.I)
+_DONOT_TAG = re.compile(r"<(do[_-]?not|dont|forbidden)>.*?(?:</\1>|\Z)", re.I | re.S)
 _BULLET = re.compile(r"^\s*(?:[-*+]|(\d+)[.)])\s+")
 _SHELL_FENCE = re.compile(
     r"^[ \t]*(```|~~~)[ \t]*(?:bash|sh|shell|zsh|console)\b.*?(?:^[ \t]*\1|\Z)",
     re.M | re.S | re.I)
+# a command written outside a shell fence: cut from the command word onward
+_COMMAND = re.compile(
+    r"(^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:[Rr]un:?[ \t]+)?(?:\$[ \t]+)?)"
+    r"(?:python3?|pytest|npm|npx|pnpm|yarn|cargo test|go test|git|ruff|mypy|bash|sh)[ \t].*$",
+    re.M)
+
+
+def _without_forbidden(clause):
+    """One sentence, minus whatever it forbids."""
+    clause = _SPARED.sub(" ", clause)
+    kept, pos = [], 0
+    while True:
+        m = _PROHIBIT.search(clause, pos)
+        if not m:
+            kept.append(clause[pos:])
+            break
+        kept.append(clause[pos:m.start()])
+        again = _RESUMES.search(clause, m.end())
+        if not again:
+            break
+        pos = again.start()
+    return " ".join(kept)
 
 
 def _asked_text(text):
-    """The work order without its shell blocks and without what it forbids.
+    """The work order without its commands and without what it forbids.
 
     Every work order carries a "Do NOT" section. Counting the files named
     there as required work failed an agent for obeying it, and counted a
     violation as work done.
     """
-    kept, listing = [], None       # listing: None, "", "dash", "num" or "prose"
-    for line in _SHELL_FENCE.sub("", text).splitlines():
-        if _DONOT_TITLE.match(line):
-            listing = ""
+    text = _COMMAND.sub(r"\1", _DONOT_TAG.sub(" ", _SHELL_FENCE.sub("", text)))
+    kept = []
+    listing, kind, blank = None, "", False     # inside a Do NOT section
+    for line in text.splitlines():
+        heading = _DONOT_HEADING.match(line)
+        if heading or _DONOT_LABEL.match(line):
+            listing, kind, blank = "heading" if heading else "label", "", False
             continue
-        if listing is not None:
+        if listing:
             if not line.strip():
-                if listing == "prose":
+                if kind and listing == "label":
                     listing = None
+                blank = True
                 continue
-            bullet = _BULLET.match(line)
-            kind = bullet and ("num" if bullet.group(1) else "dash")
-            if kind and listing in ("", kind):
-                listing = kind
-                continue
-            if listing == "prose" or (listing and line[0] in " \t"):
-                continue
-            if listing == "" and not line.lstrip().startswith("#"):
-                listing = "prose"
-                continue
+            if not re.match(r"\s*#{1,6}\s", line):
+                bullet = _BULLET.match(line)
+                this = ("num" if bullet.group(1) else "dash") if bullet else "text"
+                if kind and line[0] in " \t":
+                    continue
+                if not kind or (this == kind and not (this == "text" and blank)):
+                    kind, blank = this, False
+                    continue
             listing = None
-        clauses = []
-        for clause in re.split(r"(?<=[.;!?])\s+", line):
-            m = _PROHIBIT.search(clause)
-            clauses.append(clause[:m.start()] if m else clause)
-        kept.append(" ".join(clauses))
+        kept.append(" ".join(
+            _without_forbidden(c) for c in
+            re.split(r"(?<=[.;!?])(?<!e\.g\.)(?<!i\.e\.)\s+", line)))
     return "\n".join(kept)
 
 
-def spec_paths(text, known=()):
+def spec_paths(text, known=(), root=None):
     """Repo-relative paths a work order asks to change.
 
     Backticked tokens are the reliable signal; the system prompt requires full
     relative paths, and models comply. Anything already in the index counts too,
-    which catches paths mentioned in prose. Commands, routes, directories and
-    names like `json.loads` are not files, and forbidden files are not asked for.
+    which catches paths mentioned in prose, and so does any backticked file that
+    exists under root. Commands, routes, directories and names like
+    `json.loads` are not files, and forbidden files are not asked for.
     """
     if not text:
         return []
+    if root is not None:
+        root = pathlib.Path(root)
+        text = text.replace(f"{root}/", "")      # absolute, but inside the project
     asked = _asked_text(text)
     known = set(known)
     found = set()
-    for m in re.finditer(r"`([^`\n]{2,120})`", asked):
+    # every span is matched, however short, so the backticks stay paired
+    for m in re.finditer(r"`([^`\n]*)`", asked):
         tok = m.group(1).strip().strip(",;:").rstrip(".")
         tok = re.sub(r"(?:::[\w\[\].:-]+|:\d+(?:[-:]\d+)?)$", "", tok)   # a.py:12, t.py::test
         tok = re.sub(r"^(?:\./)+", "", tok)
-        if (re.search(r"\s|[|;&$<>*{}=]", tok) or tok.startswith(("/", "~", "-"))
-                or ".." in tok.split("/")):
+        if not 2 <= len(tok) <= 120 or tok.startswith(("/", "~", "-")) or ".." in tok.split("/"):
+            continue
+        if root is not None and (root / tok).is_file():
+            found.add(tok)
+            continue
+        if re.search(r"\s|[|;&$<>*{}=]", tok):
             continue
         base = tok.rsplit("/", 1)[-1]
         if (base in _FILE_NAMES or os.path.splitext(base)[1].lower() in _FILE_EXT
                 or ("/" in tok and re.search(r"\.\w{1,10}$", base))):
             found.add(tok)
     # a path inside a backticked command is not a request to change it
-    prose = re.sub(r"`([^`\n]*\s[^`\n]*)`",
-                   lambda m: m.group(0) if m.group(1).strip() in known else " ", asked)
+    prose = re.sub(
+        r"`([^`\n]*)`",
+        lambda m: (" " if re.search(r"\s", m.group(1).strip())
+                   and m.group(1).strip() not in known else m.group(0)),
+        asked)
     for k in known:
         if re.search(r"(?<![\w./-])(?:\./)?" + re.escape(k) + r"(?![\w/-]|\.\w)", prose):
             found.add(k)
@@ -518,7 +578,7 @@ def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
     idx = index or load_index(root, cache_dir) or {}
     cmd = test_command(idx) if idx else None
 
-    named = spec_paths(spec, (idx.get("files") or {}).keys())
+    named = spec_paths(spec, (idx.get("files") or {}).keys(), root=root)
     snap = {
         "root": str(root),
         "taken_at": int(time.time()),
@@ -623,6 +683,10 @@ def problems(rep):
         found.append("the test run did not finish")
     elif ta and ta.get("returncode") != 0:
         found.append("tests are failing")
+    changed = rep["modified"] or rep["added"] or rep["deleted"]
+    if rep["had_spec"] and not rep["spec_named"] and not changed:
+        # no paths parsed, so "untouched" cannot catch an agent that did nothing
+        found.append("nothing changed on disk since the work order was recorded")
     return found
 
 

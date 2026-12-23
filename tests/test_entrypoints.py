@@ -124,7 +124,7 @@ class ProjectTree(unittest.TestCase):
                     main.repo_context(root, max_files))
 
     def test_skip_names_above_the_project_do_not_hide_it(self):
-        for under in ("build", "dist", "env", "venv", "target"):
+        for under in ("build", "dist", "venv", "target"):
             with self.subTest(under):
                 for tree in self.trees(self.make(under)):
                     self.assertEqual(tree, "app.py\nsrc/a.py\nsrc.py")

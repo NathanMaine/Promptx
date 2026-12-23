@@ -97,7 +97,8 @@ class MissingFolder(CheckCase):
         (self.proj / "app.py").unlink()
         self.proj.rmdir()
         code, out = self.cli("-c", str(self.proj), "--check")
-        self.assertNotEqual(code, 0, out)
+        self.assertEqual(code, 2, out)
+        self.assertIn("no longer exists", out)
 
 
 class SpecPaths(unittest.TestCase):
@@ -170,6 +171,109 @@ class SpecVerdict(CheckCase):
         code, out = self.run_check("Edit `.env.example`.", ".env.example")
         self.assertEqual(code, 0, out)
         self.assertIn("[changed]   .env.example", out)
+
+
+KNOWN = ["app.py", "b.py", "config.py", "src/config.py", "tests/test_app.py", "README.md"]
+
+
+class SpecPathsReview(unittest.TestCase):
+    """Cases from the independent review. Missing a required file is the worse
+    error: it lets an agent that did nothing pass."""
+
+    def check(self, cases):
+        for spec, want in cases:
+            with self.subTest(spec):
+                self.assertEqual(I.spec_paths(spec, KNOWN), want)
+
+    def test_instructions_that_only_sound_negative_are_kept(self):
+        self.check([
+            ("1. Do not forget to update `README.md`.", ["README.md"]),
+            ("1. Add a guard and leave a comment in `app.py`.", ["app.py"]),
+            ("Modify `app.py`, and don't forget to update `tests/test_app.py`.",
+             ["app.py", "tests/test_app.py"]),
+            ("Avoid duplication: move the helper into `config.py` and update `app.py`.",
+             ["app.py", "config.py"]),
+            ("Do not modify `b.py`, but do update `app.py`.", ["app.py"]),
+            ("If the file is missing, do not fail: create `app.py`.", ["app.py"]),
+            ("Do not create a new file: add it to `app.py`.", ["app.py"]),
+            ("Do not add a helper module, put it in `app.py`.", ["app.py"]),
+            ("Do not modify anything except `app.py`.", ["app.py"]),
+            ("Don't touch files other than `app.py`.", ["app.py"]),
+            ("Modify `app.py`: do not change the public signature.", ["app.py"])])
+
+    def test_prose_between_two_code_spans_is_not_erased(self):
+        self.check([
+            ("1. In `load_config` (src/config.py) add `timeout`.", ["src/config.py"]),
+            ("1. Update `Foo.bar` in app.py and `Baz.qux`.", ["app.py"]),
+            ("Use `argparse` in app.py, not `sys.argv`.", ["app.py"]),
+            ("Set `n` in `app.py`.", ["app.py"])])
+
+    def test_a_do_not_list_does_not_swallow_later_steps(self):
+        self.check([
+            ("## Do NOT\nAdd new dependencies.\n## Steps\n1. Edit `app.py`.", ["app.py"]),
+            ("Do NOT:\n- touch `b.py`\n\n- Edit `app.py`.", ["app.py"])])
+
+    def test_common_ways_of_forbidding_a_file(self):
+        forbidden = [
+            "## 4. Do NOT\n- Modify `config.py`.",
+            "## Do NOT (likely wrong turns)\n- Rewrite `config.py`.",
+            "## Don'ts\n- Modify `config.py`.",
+            "Do NOT do any of the following:\n- Modify `config.py`.",
+            "2) Do not modify `config.py`.",
+            "Do not modify other modules (e.g. `config.py`).",
+            "`config.py` must not be modified.",
+            "Keep `config.py` unchanged.",
+            "- `config.py`: do not touch.",
+            "- `config.py` (do not edit)",
+            "Do not create, modify or delete `config.py`.",
+            "<do_not>\n- Modify `config.py`.\n</do_not>",
+            "<constraints>\n- No changes to `config.py`.\n</constraints>"]
+        self.check([("Edit `app.py`.\n\n" + f, ["app.py"]) for f in forbidden])
+
+    def test_commands_outside_shell_fences(self):
+        self.check([
+            ("Edit `app.py`.\nRun: python3 -m pytest tests/test_app.py", ["app.py"]),
+            ("Edit `app.py`.\n```\npython3 -m pytest tests/test_app.py\n```", ["app.py"])])
+
+
+class SpecPathsClauses(unittest.TestCase):
+    def test_a_prohibition_stops_at_a_when_clause(self):
+        for spec in ("Do not remove the guard when you edit `app.py`.",
+                     "Do not create a new module when `app.py` already has one. Extend it."):
+            with self.subTest(spec):
+                self.assertEqual(I.spec_paths(spec, KNOWN), ["app.py"])
+
+    def test_should_not_change(self):
+        self.assertEqual(I.spec_paths("Edit `app.py`. `config.py` should not change.", KNOWN),
+                         ["app.py"])
+
+    def test_long_lines_do_not_stall_the_parser(self):
+        import time
+        start = time.monotonic()
+        I.spec_paths(", ".join(["a.py"] * 4000) + " must not be modified", KNOWN)
+        I.spec_paths("a." * 4000 + " unchanged", KNOWN)
+        self.assertLess(time.monotonic() - start, 1.5)
+
+
+class SpecOnDisk(CheckCase):
+    def named(self, spec):
+        return I.snapshot(self.proj, self.cache, spec=spec, with_tests=False)["spec_files"]
+
+    def test_existing_files_without_an_extension_are_named(self):
+        self.write("LICENSE", "x\n")
+        self.write("scripts/pre-commit", "x\n")
+        self.assertEqual(self.named("Edit `LICENSE` and `scripts/pre-commit`."),
+                         ["LICENSE", "scripts/pre-commit"])
+
+    def test_absolute_paths_inside_the_project_are_named(self):
+        self.assertEqual(self.named(f"Edit `{self.proj}/app.py`."), ["app.py"])
+
+    def test_a_work_order_followed_by_no_change_is_not_ok(self):
+        I.snapshot(self.proj, self.cache, spec="Make the retry logic better.",
+                   with_tests=False)
+        code, out = self.cli("-c", str(self.proj), "--check", "--no-tests")
+        self.assertEqual(code, 1, out)
+        self.assertIn("nothing changed", out.strip().splitlines()[-1])
 
 
 if __name__ == "__main__":
