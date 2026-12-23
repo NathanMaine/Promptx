@@ -327,6 +327,33 @@ def deep_context(ctx_dir):
     return promptx_index.render(idx)
 
 
+def reply_text(data):
+    """(text, None) from a chat completion, or (None, why).
+
+    A reply with no usable text must never pass as a work order: an agent
+    would be handed nothing, or only the verification block added after it.
+    """
+    try:
+        choice = data["choices"][0]
+        text = choice["message"]["content"]
+        finish = choice.get("finish_reason")
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return None, f"Unexpected response: {str(data)[:200]}"
+    if text is not None and not isinstance(text, str):
+        return None, f"Unexpected response: {str(data)[:200]}"
+    text = text or ""
+    # some models leak reasoning; keep only what follows the final marker
+    for marker in ("</think>", "</thinking>"):
+        if marker in text:
+            text = text.split(marker)[-1]
+    text = text.strip()
+    if not text or text.startswith(("<think>", "<thinking>")):
+        why = (" It reached the token limit first: narrow the request or pick another model."
+               if finish == "length" else "")
+        return None, "The model returned no work order text." + why
+    return text, None
+
+
 def expand(request, model, ctx_dir, opts=None, out=None):
     """out: optional dict, filled with "lint" (findings) and "parts" (stage
     boxes, or None) for the MODEL's text only, before promptx appends its own
@@ -400,17 +427,14 @@ def expand(request, model, ctx_dir, opts=None, out=None):
         except Exception:
             pass
         return None, f"HTTP {e.code}: {msg or 'request rejected'}"
-    except (urllib.error.URLError, OSError) as e:
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
         return None, f"Cannot reach {url}: {e}"
+    except ValueError as e:   # not JSON, or an unusable URL
+        return None, f"Bad response from {url}: {e}"
 
-    try:
-        text = data["choices"][0]["message"]["content"]
-    except (KeyError, IndexError):
-        return None, f"Unexpected response: {str(data)[:200]}"
-    for m in ("</think>", "</thinking>"):
-        if m in text:
-            text = text.split(m)[-1]
-    text = text.strip()
+    text, err = reply_text(data)
+    if err:
+        return None, err
     lint = promptx_styles.lint(text, o, "output")
     text, _ = promptx_styles.ensure_gates(text, o)
     text, rules_added = promptx_styles.ensure_stop_rules(text, o)

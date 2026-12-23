@@ -10,6 +10,7 @@ projects. Nothing leaves your machine except the expansion request itself.
 """
 
 import argparse
+import http.client
 import http.server
 import json
 import os
@@ -161,6 +162,33 @@ def deep_context(root):
     return promptx_index.render(idx)
 
 
+def reply_text(data):
+    """(text, None) from a chat completion, or (None, why).
+
+    A reply with no usable text must never pass as a work order: an agent
+    would be handed nothing, or only the verification block added after it.
+    """
+    try:
+        choice = data["choices"][0]
+        text = choice["message"]["content"]
+        finish = choice.get("finish_reason")
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return None, f"Unexpected response: {str(data)[:200]}"
+    if text is not None and not isinstance(text, str):
+        return None, f"Unexpected response: {str(data)[:200]}"
+    text = text or ""
+    # some models leak reasoning; keep only what follows the final marker
+    for marker in ("</think>", "</thinking>"):
+        if marker in text:
+            text = text.split(marker)[-1]
+    text = text.strip()
+    if not text or text.startswith(("<think>", "<thinking>")):
+        why = (" It reached the token limit first: narrow the request or pick another model."
+               if finish == "length" else "")
+        return None, "The model returned no work order text." + why
+    return text, None
+
+
 def expand(request, model, ctx_dir):
     ctx, err, deep = (None, None, None)
     if ctx_dir and ctx_dir.strip():
@@ -215,17 +243,14 @@ def expand(request, model, ctx_dir):
         except Exception:
             pass
         return None, f"HTTP {e.code}: {body or 'request rejected'}"
-    except (urllib.error.URLError, OSError) as e:
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
         return None, f"Cannot reach {url}: {e}"
+    except ValueError as e:   # not JSON, or an unusable URL
+        return None, f"Bad response from {url}: {e}"
 
-    try:
-        text = data["choices"][0]["message"]["content"]
-    except (KeyError, IndexError):
-        return None, f"Unexpected response: {str(data)[:200]}"
-    for marker in ("</think>", "</thinking>"):
-        if marker in text:
-            text = text.split(marker)[-1]
-    text = text.strip()
+    text, err = reply_text(data)
+    if err:
+        return None, err
 
     # A work order that stops mid-sentence is worse than a short one: the agent
     # executes the visible steps and never learns the rest existed. Surface it.

@@ -1,0 +1,105 @@
+"""Tests for the three front ends: main.py, web.py and server.py.
+
+Run:  python3 -m unittest discover -s tests -v
+Stdlib only. The model call is replaced with a fake; HTTP tests use loopback.
+"""
+
+import io
+import json
+import pathlib
+import sys
+import tempfile
+import unittest
+from unittest import mock
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+import main  # noqa: E402
+import promptx_index  # noqa: E402
+import server  # noqa: E402
+import web  # noqa: E402
+
+
+def reply(content, **choice):
+    return json.dumps({"choices": [dict({"message": {"content": content}}, **choice)]}).encode()
+
+
+class _Response(io.BytesIO):
+    def __exit__(self, *a):
+        return False
+
+
+BAD_REPLIES = {
+    "null content": reply(None),
+    "empty content": reply(""),
+    "only thinking": reply("<think>hmm</think>"),
+    "cut off while thinking": reply("<think>hmm", finish_reason="length"),
+    "content is a list": reply(["a"]),
+    "not JSON": b"<html>gateway timeout</html>",
+    "null choices": b'{"choices": null}',
+    "no choices": b'{"choices": []}',
+    "a JSON list": b"[1]",
+}
+
+
+class ModelReplies(unittest.TestCase):
+    """A reply with no usable text is a named error, never a work order."""
+
+    def setUp(self):
+        for p in (mock.patch.object(server, "api_key", return_value="k"),
+                  mock.patch.object(web, "api_key", return_value="k"),
+                  mock.patch.object(main, "api_key", return_value="k")):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def answer(self, body):
+        return mock.patch("urllib.request.urlopen", lambda *a, **k: _Response(body))
+
+    def test_server_and_local_page_return_an_error(self):
+        for name, body in BAD_REPLIES.items():
+            for label, fn in (("server", lambda: server.expand("x", "m", "")),
+                              ("web", lambda: web.expand("x", "m", ""))):
+                with self.subTest(f"{label}: {name}"), self.answer(body):
+                    text, err = fn()
+                    self.assertIsNone(text)
+                    self.assertTrue(err)
+
+    def test_command_line_exits_with_a_message(self):
+        for name, body in BAD_REPLIES.items():
+            with self.subTest(name), self.answer(body):
+                with self.assertRaises(SystemExit) as cm:
+                    main.expand("x", "m")
+                self.assertTrue(str(cm.exception.code).startswith("promptx:"))
+
+    def test_truncated_reading_of_the_reply_is_an_error(self):
+        import http.client
+
+        def broken(*a, **k):
+            raise http.client.IncompleteRead(b"half")
+        with mock.patch("urllib.request.urlopen", broken):
+            self.assertIsNone(server.expand("x", "m", "")[0])
+            self.assertIsNone(web.expand("x", "m", "")[0])
+            with self.assertRaises(SystemExit):
+                main.expand("x", "m")
+
+    def test_an_empty_reply_is_not_padded_into_a_work_order(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = pathlib.Path(d)
+            (root / "proj").mkdir()
+            (root / "proj" / "a.py").write_text("x = 1\n")
+            promptx_index.scan(root / "proj", root / "ix")
+            with mock.patch.object(server, "INDEX_DIR", root / "ix"), \
+                 mock.patch.object(web, "INDEX_DIR", root / "ix"), self.answer(reply("")):
+                self.assertIsNone(server.expand("x", "m", str(root / "proj"))[0])
+                self.assertIsNone(web.expand("x", "m", str(root / "proj"))[0])
+
+    def test_good_replies_still_work(self):
+        with self.answer(reply("<think>t</think>\n1. Create `a.py`.")):
+            self.assertEqual(server.expand("x", "m", "")[0], "1. Create `a.py`.")
+            self.assertEqual(web.expand("x", "m", "")[0], "1. Create `a.py`.")
+            self.assertEqual(main.expand("x", "m"), "1. Create `a.py`.")
+
+
+if __name__ == "__main__":
+    unittest.main()

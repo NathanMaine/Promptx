@@ -30,6 +30,7 @@ Config via env (all optional):
 """
 
 import argparse
+import http.client
 import json
 import os
 import pathlib
@@ -225,6 +226,33 @@ def do_scan_cli(root, push=False):
     return 0
 
 
+def reply_text(data):
+    """(text, None) from a chat completion, or (None, why).
+
+    A reply with no usable text must never pass as a work order: an agent
+    would be handed nothing, or only the verification block added after it.
+    """
+    try:
+        choice = data["choices"][0]
+        text = choice["message"]["content"]
+        finish = choice.get("finish_reason")
+    except (KeyError, IndexError, TypeError, AttributeError):
+        return None, f"Unexpected response: {str(data)[:200]}"
+    if text is not None and not isinstance(text, str):
+        return None, f"Unexpected response: {str(data)[:200]}"
+    text = text or ""
+    # some models leak reasoning; keep only what follows the final marker
+    for marker in ("</think>", "</thinking>"):
+        if marker in text:
+            text = text.split(marker)[-1]
+    text = text.strip()
+    if not text or text.startswith(("<think>", "<thinking>")):
+        why = (" It reached the token limit first: narrow the request or pick another model."
+               if finish == "length" else "")
+        return None, "The model returned no work order text." + why
+    return text, None
+
+
 def expand(request, model, context=None, local=False, timeout=180, deep=None):
     user = request
     if deep:
@@ -258,28 +286,23 @@ def expand(request, model, context=None, local=False, timeout=180, deep=None):
         headers["HTTP-Referer"] = "https://github.com/NathanMaine"
         headers["X-Title"] = "promptx"
 
-    req = urllib.request.Request(url, json.dumps(payload).encode(), headers)
     try:
+        req = urllib.request.Request(url, json.dumps(payload).encode(), headers)
         with urllib.request.urlopen(req, timeout=timeout) as r:
             data = json.loads(r.read())
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode()[:200] if hasattr(exc, "read") else ""
         raise SystemExit(f"promptx: HTTP {exc.code} from {url}\n  {detail}")
-    except (urllib.error.URLError, OSError) as exc:
+    except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
         raise SystemExit(f"promptx: cannot reach {url}: {exc}")
+    except ValueError as exc:   # not JSON, or an unusable URL
+        raise SystemExit(f"promptx: bad response from {url}: {exc}")
 
-    if "error" in data and "choices" not in data:
+    if isinstance(data, dict) and "error" in data and "choices" not in data:
         raise SystemExit(f"promptx: API error: {str(data['error'])[:200]}")
-    try:
-        text = data["choices"][0]["message"]["content"]
-    except (KeyError, IndexError):
-        raise SystemExit(f"promptx: unexpected response: {str(data)[:200]}")
-
-    # some models leak reasoning; keep only what follows the final marker
-    for marker in ("</think>", "</thinking>"):
-        if marker in text:
-            text = text.split(marker)[-1]
-    text = text.strip()
+    text, err = reply_text(data)
+    if err:
+        raise SystemExit(f"promptx: {err}")
 
     # A work order that stops mid-sentence is worse than a short one: the agent
     # executes the visible steps and never learns the rest existed. Surface it.
