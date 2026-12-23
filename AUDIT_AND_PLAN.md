@@ -98,7 +98,7 @@ All "reproduced" items were run against the unchanged base commit.
 | F4 | P1 | COMPLETED (`tests/test_entrypoints.py` ProjectTree) | Wrong context | `server.py:298`, `web.py:137`, `main.py:149` | A project under any folder named `build`, `dist`, `venv` or `target` is sent to the model as empty, because the skip list is matched against ancestors. CLI `-c` with a typo sends "(empty directory)". Reproduced | Match the skip list below the root only; CLI rejects a missing folder | `tests/test_entrypoints.py` |
 | F5 | P1 | COMPLETED (`tests/test_entrypoints.py` LocalPageBoundary) | Security boundary | `web.py:387-406` | The local page accepts any `Host` and any `Origin`. A web page open in the browser can POST to it and spend the API key; through DNS rebinding it could also read file names of any folder (`web.py` has no root restriction). Found by reading; the failing test confirms the missing check, not a browser exploit | Accept only loopback `Host`, and same-origin `Origin` when present | `tests/test_entrypoints.py` |
 | F6 | P2 | DEFERRED | Robustness | `server.py:1685-1761`, `server.py:548`, `server.py:315` | Wrong JSON types (`[1]`, `{"dir": 5}`) drop the connection with no response. A push with a non-object file entry is accepted and then breaks every expansion for that folder. Reproduced | Type-check the body and index entries; catch at the handler and return a JSON error | Handler tests per route |
-| F7 | P2 | DEFERRED | Correctness | `promptx_index.py:315-331` | `presets.json` shows up as a folder named `?` in the picker after saving a preset; snapshot files show as duplicate 0-file rows in `--folders`, and after `--snap` the hosted picker shows the project with 0 files. Reproduced | Skip files whose name is not an index hash | Unit test on `list_indexed` |
+| F7 | P2 | COMPLETED (`tests/test_entrypoints.py` FolderList, 3 tests) | Correctness | `promptx_index.py:315-331` | `presets.json` shows up as a folder named `?` in the picker after saving a preset; snapshot files show as duplicate 0-file rows in `--folders`, and after `--snap` the hosted picker shows the project with 0 files. Reproduced | Skip files whose name is not an index hash | Unit test on `list_indexed` |
 | F8 | P2 | DEFERRED | Robustness | `promptx_index.py:401-409` | A test timeout kills the shell but can leave its child processes running. Inferred, not reproduced | Start in a new session and kill the process group | Test with a sleeping child |
 | F9 | P2 | DEFERRED | Verification | `.github/` | No CI: the suite, lint and typecheck run only by hand | Add a workflow running the commands in 1d | First green run |
 | F10 | P3 | DEFERRED | Static checks | see baseline | 1 ruff and 3 mypy errors | Rename `l`; annotate the optional imports | `ruff`, `mypy` |
@@ -184,7 +184,7 @@ Commit `1773b54` says "build/ or env/"; only `build/` (and `dist/`, `venv/`,
 
 ### Deferred backlog
 
-F2 (blocked), F20 and F6 to F16 (except F11) in the table above.
+F2 (blocked), F20 and F6 to F16 (except F7 and F11) in the table above.
 
 ## 5. Final health (after remediation)
 

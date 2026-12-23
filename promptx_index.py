@@ -338,6 +338,9 @@ def list_indexed(cache_dir):
     if not d.is_dir():
         return out
     for f in d.glob("*.json"):
+        # only indexes, as named by cache_path: snapshots and presets live here too
+        if not re.fullmatch(r"[0-9a-f]{16}", f.stem):
+            continue
         try:
             data = json.loads(f.read_text(encoding="utf-8"))
             out.append({"root": data.get("root", "?"),

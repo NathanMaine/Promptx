@@ -24,6 +24,8 @@ Notable changes. Bug detail (symptom, diagnosis, fix) lives in
   order named `tests/test_api.py`. Other commands containing `/` still count.
 - After one `--scan`, the command line and local page kept sending that map.
   It is now refreshed before use.
+- The folder list showed snapshots and saved presets as folders, and after
+  `--snap` the hosted picker showed the project with 0 files.
 - `-x` ran `opencode` in the current folder, not the `-c` folder, and exited 0
   when it failed.
 

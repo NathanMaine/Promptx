@@ -20,6 +20,7 @@ sys.path.insert(0, str(ROOT))
 
 import main  # noqa: E402
 import promptx_index  # noqa: E402
+import promptx_styles  # noqa: E402
 import server  # noqa: E402
 import web  # noqa: E402
 
@@ -244,6 +245,47 @@ class Exec(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm:
             self.run_x(FileNotFoundError("opencode"))
         self.assertIn("opencode", str(cm.exception.code))
+
+
+class FolderList(unittest.TestCase):
+    """Snapshots and presets live beside the indexes; they are not folders."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = pathlib.Path(tmp.name).resolve()
+        self.proj, self.cache = self.tmp / "proj", self.tmp / "cache"
+        self.proj.mkdir()
+        for name in ("app.py", "b.py"):
+            (self.proj / name).write_text("x = 1\n")
+        promptx_index.scan(self.proj, self.cache)
+        promptx_index.snapshot(self.proj, self.cache, with_tests=False)
+        saved = promptx_styles.change_preset(self.cache, "save", "mine", {}, "test")
+        self.assertNotIn("error", saved)
+        self.assertTrue((self.cache / "presets.json").is_file())
+
+    def test_the_hosted_picker_keeps_the_real_file_count(self):
+        with mock.patch.object(server, "INDEX_DIR", self.cache), \
+             mock.patch.object(server, "PROJECT_ROOTS", [str(self.tmp / "none")]):
+            rows = server.list_folders()
+        self.assertEqual([(r["path"], r["indexed"], r["file_count"]) for r in rows],
+                         [(str(self.proj), True, 2)])
+
+    def test_the_command_line_lists_each_folder_once(self):
+        out = io.StringIO()
+        with mock.patch.object(main, "INDEX_DIR", self.cache), \
+             mock.patch.object(sys, "argv", ["promptx", "--folders"]), \
+             mock.patch("sys.stdout", out):
+            main.main()
+        rows = [line.split() for line in out.getvalue().splitlines() if "files" in line]
+        self.assertEqual([(r[0], r[-1]) for r in rows], [("2", str(self.proj))])
+
+    def test_a_snapshot_without_a_scan_is_not_a_scanned_folder(self):
+        other = self.tmp / "unscanned"
+        other.mkdir()
+        promptx_index.snapshot(other, self.cache, with_tests=False)
+        self.assertEqual([r["root"] for r in promptx_index.list_indexed(self.cache)],
+                         [str(self.proj)])
 
 
 class LocalPageBoundary(unittest.TestCase):
