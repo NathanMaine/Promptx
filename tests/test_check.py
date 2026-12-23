@@ -194,6 +194,34 @@ class NamedPathsCanBeSatisfied(CheckCase):
         self.check("Edit `src/app.py`.\n" + lint, "src/app.py")
 
 
+class KnownFilesMatchWholePaths(unittest.TestCase):
+    """An indexed file is required only when it is itself mentioned."""
+
+    KNOWN = ["api.py", "app.py", "README.md", "CHANGELOG.md", "src/app.py",
+             "tests/test_api.py", "LICENSE"]
+
+    def check(self, spec, want):
+        with self.subTest(spec):
+            self.assertEqual(I.spec_paths(spec, self.KNOWN), want)
+
+    def test_part_of_a_longer_path_or_word_is_not_a_mention(self):
+        self.check("Extend `tests/test_api.py`.", ["tests/test_api.py"])
+        self.check("Extend tests/test_api.py.", ["tests/test_api.py"])
+        self.check("Edit `src/app.py`.", ["src/app.py"])
+        self.check("Create `tests/test_app.py`.", ["tests/test_app.py"])
+        self.check("Update webapp.py and `docs/README.md`.", ["docs/README.md"])
+        self.check("Compare the LICENSES.", [])
+
+    def test_a_real_mention_is_still_found(self):
+        self.check("Edit app.py.", ["app.py"])
+        self.check("Edit src/app.py and app.py, then `api.py`'s callers.",
+                   ["api.py", "app.py", "src/app.py"])
+        self.check("Update README.md/CHANGELOG.md", ["CHANGELOG.md", "README.md"])
+        self.check("Fix (app.py): **api.py**", ["api.py", "app.py"])
+        self.check("Edit myproj/src/app.py", ["src/app.py"])
+        self.check("Run `rm src/app.py`.", ["src/app.py"])
+
+
 class RequiredFilesAreNotDropped(unittest.TestCase):
     """A required file that goes missing here lets an agent that skipped it pass.
     A rewrite of the parser did that for each of these and was reverted."""

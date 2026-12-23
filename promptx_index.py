@@ -428,7 +428,7 @@ def run_tests(root, cmd, timeout=900):
 # place a required file is named.
 _COMMAND_WORDS = ("python", "python3", "pytest", "npm", "npx", "pnpm", "yarn", "node",
                   "cargo", "go", "make", "git", "ruff", "mypy", "bash", "sh", "pip",
-                  "pip3", "uv", "docker", "curl", "cd", "grep", "ls", "cat", "rg")
+                  "pip3", "uv", "docker", "curl", "cd", "grep", "ls", "cat", "rg", "rm")
 _LINT_TITLE = "## PLAN LINT: provable inconsistencies, check before executing"
 
 
@@ -473,8 +473,17 @@ def spec_paths(text, known=(), root=None):
         # a leading dot is not an extension: a bare `.env` stays uncounted
         if "/" in tok or re.search(r"\.\w{1,5}$", tok.lstrip(".")):
             found.add(tok)
+    # a known file is mentioned only where it is not part of a longer path
+    # (`api.py` inside `tests/test_api.py`) or word (`app.py` inside `webapp.py`)
+    longer = set(known) | {p for p in found if len(p.split()) == 1}
     for k in known:
-        if k in text:
+        if k not in text:
+            continue
+        rest = text
+        for other in longer:
+            if len(other) > len(k) and k in other:
+                rest = rest.replace(other, "\0")
+        if re.search(r"(?<![\w-])" + re.escape(k) + r"(?![\w-]|\.\w)", rest):
             found.add(k)
     return sorted(found)
 
