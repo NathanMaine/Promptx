@@ -466,7 +466,12 @@ def main():
 
     if args.exec:
         print("\n\033[2m── executing via opencode ──\033[0m\n", file=sys.stderr)
-        subprocess.run(["opencode", "run", result])
+        # in the -c folder: the paths in the work order are relative to it
+        try:
+            code = subprocess.run(["opencode", "run", result], cwd=args.context).returncode
+        except OSError as exc:
+            raise SystemExit(f"promptx: -x could not run `opencode`: {exc}")
+        return code if code >= 0 else 128 - code    # killed by a signal
 
     return 0
 

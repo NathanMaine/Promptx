@@ -8,6 +8,7 @@ import http.client
 import io
 import json
 import pathlib
+import subprocess
 import sys
 import tempfile
 import threading
@@ -198,6 +199,51 @@ class ScannedMap(unittest.TestCase):
             self.assertIn("from_the_laptop.py", self.sent[-1])
             self.assertNotIn("app.py  (", self.sent[-1])
         self.assertEqual(json.loads(cached.read_text()), data)
+
+
+class Exec(unittest.TestCase):
+    """-x hands the work order to opencode, in the project, and reports how it went."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.proj = pathlib.Path(tmp.name).resolve()
+        (self.proj / "app.py").write_text("x = 1\n")
+        for p in (mock.patch.object(main, "api_key", return_value="k"),
+                  mock.patch.object(main, "INDEX_DIR", self.proj / ".cache"),
+                  mock.patch("urllib.request.urlopen",
+                             lambda *a, **k: _Response(reply("1. Edit `app.py`.")))):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def run_x(self, outcome, *args):
+        argv = ["promptx", "-x", *args, "add a thing"]
+        with mock.patch.object(sys, "argv", argv), \
+             mock.patch.object(main.subprocess, "run", side_effect=outcome) as run, \
+             mock.patch("sys.stdout", io.StringIO()), mock.patch("sys.stderr", io.StringIO()):
+            return main.main(), run
+
+    def done(self, code):
+        return lambda *a, **k: subprocess.CompletedProcess(a, code)
+
+    def test_it_runs_in_the_context_folder(self):
+        code, run = self.run_x(self.done(0), "-c", str(self.proj))
+        self.assertEqual(code, 0)
+        self.assertEqual(run.call_args.kwargs.get("cwd"), str(self.proj))
+
+    def test_without_a_context_folder_it_runs_here(self):
+        _, run = self.run_x(self.done(0))
+        self.assertIsNone(run.call_args.kwargs.get("cwd"))
+
+    def test_a_failing_agent_is_not_success(self):
+        for agent, expected in ((3, 3), (-9, 137)):
+            with self.subTest(agent):
+                self.assertEqual(self.run_x(self.done(agent))[0], expected)
+
+    def test_a_missing_opencode_is_named(self):
+        with self.assertRaises(SystemExit) as cm:
+            self.run_x(FileNotFoundError("opencode"))
+        self.assertIn("opencode", str(cm.exception.code))
 
 
 class LocalPageBoundary(unittest.TestCase):

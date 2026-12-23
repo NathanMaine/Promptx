@@ -23,7 +23,7 @@ promptx [-c DIR] [-x] [-m MODEL] [--local] [--copy] [--raw] [--models] REQUEST..
 | Flag | Effect |
 |---|---|
 | `-c DIR`, `--context DIR` | Send `DIR`'s file tree with the request. **Use this.** |
-| `-x`, `--exec` | Pipe the expanded prompt straight into `opencode run`. |
+| `-x`, `--exec` | Pipe the expanded prompt straight into `opencode run`, in the `-c` folder, and exit with its exit code. |
 | `-m MODEL`, `--model` | Any OpenRouter model id. Default `google/gemini-2.5-flash-lite`. |
 | `--local` | Use your own endpoint instead of OpenRouter. Free, more verbose. |
 | `--copy` | Copy the result to the clipboard via `pbcopy` (macOS). |
@@ -350,14 +350,15 @@ size+mtime for files over 2 MB. Content hashing matters: `touch` fakes an mtime
 change, and an agent that rewrites a file byte-identically has not changed
 anything.
 
-**Which paths the spec "named"** comes from backticked tokens in the work
-order, plus anything already in the index that appears in the text. The system
-prompt requires full relative paths, so backticks are reliable in practice. The
-matching is loose: files listed under "Do NOT" and backticked commands that
-contain a `/` count as named. Dot-files and skipped folders such as `build/`
-are never watched. Read the SPEC NAMED list before trusting a verdict. A
-recorded work order followed by no change in a watched file always fails, even
-if the work was done in an unwatched one.
+**Which paths the spec "named"** comes from backticked file paths in the work
+order, plus any indexed file the text mentions by its whole path. The system
+prompt requires full relative paths, so backticks are reliable in practice.
+Commands, folders and `:12` or `::test_name` suffixes are not counted as files,
+and a named file is watched even in a dot-folder or `build/`. The matching is
+still loose: files listed under "Do NOT" count as named, and so do names such as
+`json.loads`. Read the SPEC NAMED list before trusting a verdict. A recorded
+work order followed by no change in a watched file always fails, even if the
+work was done in an unwatched one.
 
 **What it still cannot tell you.** If a suite was already green it stays green
 whether the agent worked or slept. Tests prove the code works; the *diff*
