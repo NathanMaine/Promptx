@@ -194,11 +194,46 @@ class NamedPathsCanBeSatisfied(CheckCase):
         self.check("Edit `src/app.py`.\n" + lint, "src/app.py")
 
 
+class CommandsInAWorkOrder(unittest.TestCase):
+    def test_a_command_that_can_write_still_requires_something(self):
+        for spec in ("Run `cat > src/schema.py <<'EOF'`.", "`python3 -m app > docs/schema.json`",
+                     "`curl -s http://x/y -o static/x.js`", "`pip freeze > deploy/lock.txt`",
+                     "`git rm .github/workflows/old.yml`", "`rm build/stale.js`",
+                     "`ruff check --fix src/app.py`", "`pytest -q | tee docs/out.txt`",
+                     "`pytest --snapshot-update tests/unit`"):
+            with self.subTest(spec):
+                self.assertTrue(I.spec_paths(spec))
+
+    def test_checks_are_not_files(self):
+        for spec in ("`.venv/bin/pytest tests/ -q`", "`python3.12 -m pytest tests/ -q`",
+                     "`poetry run pytest tests/unit`", "`PYTHONPATH=. pytest tests/unit`",
+                     "`bun test tests/unit`", "`git diff origin/main..HEAD -- src/`",
+                     "`$ pytest tests/unit`"):
+            with self.subTest(spec):
+                self.assertEqual(I.spec_paths(spec), [])
+
+    def test_a_file_a_check_needs_that_is_not_there_is_required(self):
+        self.assertEqual(I.spec_paths("`pytest tests/test_new.py -q`"), ["tests/test_new.py"])
+        self.assertEqual(I.spec_paths("`pytest tests/test_old.py -q`", ["tests/test_old.py"]),
+                         ["tests/test_old.py"])   # mentioned by path, as before
+
+    def test_a_path_prefix_does_not_hide_a_file_without_an_extension(self):
+        for spec in ("Edit `./Makefile`.", "Edit `/Makefile`.", "Edit `.../Makefile`."):
+            with self.subTest(spec):
+                self.assertEqual(I.spec_paths(spec), ["Makefile"])
+
+    def test_a_port_is_not_a_line_number(self):
+        for spec in ("Serve on `127.0.0.1:8000`.", "Bind `0.0.0.0:5000`.",
+                     "Send through `smtp.gmail.com:587`."):
+            with self.subTest(spec):
+                self.assertEqual(I.spec_paths(spec), [])
+
+
 class KnownFilesMatchWholePaths(unittest.TestCase):
     """An indexed file is required only when it is itself mentioned."""
 
     KNOWN = ["api.py", "app.py", "README.md", "CHANGELOG.md", "src/app.py",
-             "tests/test_api.py", "LICENSE"]
+             "tests/test_api.py", "LICENSE", "webapp.py", "config.yaml"]
 
     def check(self, spec, want):
         with self.subTest(spec):
@@ -209,8 +244,7 @@ class KnownFilesMatchWholePaths(unittest.TestCase):
         self.check("Extend tests/test_api.py.", ["tests/test_api.py"])
         self.check("Edit `src/app.py`.", ["src/app.py"])
         self.check("Create `tests/test_app.py`.", ["tests/test_app.py"])
-        self.check("Update webapp.py and `docs/README.md`.", ["docs/README.md"])
-        self.check("Compare the LICENSES.", [])
+        self.check("Update webapp.py and `docs/README.md`.", ["docs/README.md", "webapp.py"])
 
     def test_a_real_mention_is_still_found(self):
         self.check("Edit app.py.", ["app.py"])
@@ -219,7 +253,46 @@ class KnownFilesMatchWholePaths(unittest.TestCase):
         self.check("Update README.md/CHANGELOG.md", ["CHANGELOG.md", "README.md"])
         self.check("Fix (app.py): **api.py**", ["api.py", "app.py"])
         self.check("Edit myproj/src/app.py", ["src/app.py"])
-        self.check("Run `rm src/app.py`.", ["src/app.py"])
+
+    def test_a_file_written_against_other_text_is_still_found(self):
+        self.check("Also make the app.py-level retry change.", ["app.py"])
+        self.check("Make the config.yaml-driven loader validate keys.", ["config.yaml"])
+        self.check("\u4fee\u6539app.py\u6dfb\u52a0\u91cd\u8bd5\u3002", ["app.py"])
+        self.check("Edit _app.py_ to add retry.", ["app.py"])
+        self.check("Edit `.../app.py`.", ["app.py"])
+
+
+class SnapshotObservation(CheckCase):
+    def test_output_of_the_baseline_test_run_is_not_the_agents_work(self):
+        def build(root, cmd, timeout=900):
+            self.write("dist/bundle.js", "built\n")
+            return {"cmd": cmd, "returncode": 0, "summary": "1 passed", "output": ""}
+        with mock.patch.object(I, "test_command", return_value="build"), \
+             mock.patch.object(I, "run_tests", build):
+            I.scan(self.proj, self.cache)
+            I.snapshot(self.proj, self.cache,
+                       spec="Edit `app.py`, then rebuild `dist/bundle.js`.")
+        self.write("app.py", "x = 2\n")
+        rep = I.compare(self.proj, self.cache, with_tests=False)
+        self.assertEqual(rep["spec_untouched"], ["dist/bundle.js"])
+
+    def test_a_linked_folder_is_not_followed_out_of_the_project(self):
+        (self.tmp / "outside").mkdir()
+        (self.tmp / "outside" / "s.pem").write_text("secret\n")
+        (self.proj / "link").symlink_to(self.tmp / "outside")
+        snap = I.snapshot(self.proj, self.cache, spec="Read `link/s.pem`.", with_tests=False)
+        self.assertNotIn("link/s.pem", snap["files"])
+
+    def test_a_refresh_keeps_the_limit_the_map_was_scanned_with(self):
+        for i in range(6):
+            self.write(f"m{i}.py", "x = 1\n")
+        with mock.patch.object(I, "MAX_FILES", 50):
+            I.scan(self.proj, self.cache)
+        self.write("late.py", "x = 1\n")
+        with mock.patch.object(I, "MAX_FILES", 3):
+            idx = I.current_index(self.proj, self.cache)
+        self.assertEqual(idx["file_count"], 8)
+        self.assertFalse(idx["truncated"])
 
 
 class RequiredFilesAreNotDropped(unittest.TestCase):

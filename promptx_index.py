@@ -254,13 +254,15 @@ def current_index(root, cache_dir):
     idx = load_index(root, cache_dir)
     if not idx or idx.get("remote"):
         return idx
+    # a map scanned with a higher PROMPTX_MAX_FILES must not shrink on refresh
+    limit = max(MAX_FILES, idx.get("max_files") or len(idx.get("files") or {}))
     try:
-        return scan(root, cache_dir)     # incremental: unchanged files are not re-read
+        return scan(root, cache_dir, max_files=limit)   # unchanged files are not re-read
     except ValueError:                   # not a directory any more
         return None
 
 
-def scan(root, cache_dir, force=False):
+def scan(root, cache_dir, force=False, max_files=None):
     """Walk the folder and build (or refresh) its index.
 
     Incremental by default: a file whose size and mtime match the cached entry
@@ -271,6 +273,7 @@ def scan(root, cache_dir, force=False):
     root = pathlib.Path(root).resolve()
     if not root.is_dir():
         raise ValueError(f"not a directory: {root}")
+    max_files = max_files or MAX_FILES
 
     old = {} if force else ((load_index(root, cache_dir) or {}).get("files") or {})
     files, reused, parsed = {}, 0, 0
@@ -300,9 +303,9 @@ def scan(root, cache_dir, force=False):
                     parsed += 1
                 files[rel] = entry
 
-            if len(files) >= MAX_FILES:
+            if len(files) >= max_files:
                 break
-        if len(files) >= MAX_FILES:
+        if len(files) >= max_files:
             break
 
     index = {
@@ -311,7 +314,8 @@ def scan(root, cache_dir, force=False):
         "file_count": len(files),
         "parsed": parsed,
         "reused": reused,
-        "truncated": len(files) >= MAX_FILES,
+        "truncated": len(files) >= max_files,
+        "max_files": max_files,
         # .git is in SKIP_DIRS so it never appears in files; record it here,
         # because the verification block needs to know whether `git diff` works.
         "vcs": "git" if (root / ".git").exists() else None,
@@ -402,7 +406,9 @@ def _walk_state(root, also=()):
             state[str(full.relative_to(root))] = _file_state(full, st)
     for rel in also:
         full = root / rel
-        if rel not in state and ".." not in rel.split("/") and full.is_file():
+        if rel in state or ".." in rel.split("/") or not full.is_file():
+            continue
+        if full.parent.resolve().is_relative_to(root):      # not through a symlinked folder
             state[rel] = _file_state(full, full.stat())
     return state
 
@@ -438,23 +444,35 @@ def run_tests(root, cmd, timeout=900):
             "output": out[-4000:]}
 
 
-# A backticked token that starts like this and has arguments is a command. Only
-# commands that do not create files are listed: `touch src/new.py` may be the one
-# place a required file is named.
-_COMMAND_WORDS = ("python", "python3", "pytest", "npm", "npx", "pnpm", "yarn", "node",
-                  "cargo", "go", "make", "git", "ruff", "mypy", "bash", "sh", "pip",
-                  "pip3", "uv", "docker", "curl", "cd", "grep", "ls", "cat", "rg", "rm")
+# Test and inspection commands: they change nothing, so the command is not a
+# file the order requires. Anything else in backticks is judged as it always was.
+_CHECK_COMMAND = re.compile(
+    r"(?:\w+=\S* +)*"                                        # PYTHONPATH=.
+    r"(?:(?:poetry|pipenv|uv) run +)?"
+    r"(?:(?:\S*/)?(?:python[\d.]* +-m +)?(?:pytest|unittest|mypy)"
+    r"|(?:npm|pnpm|yarn|bun) +(?:run +)?test(?::[\w-]+)?"
+    r"|(?:cargo|go|make) +test|git +(?:diff|status|log|show)|ruff +check"
+    r"|grep|rg|ls|cat)"
+    r"(?: +.*)?")
+# redirects, pipes, chains, and flags that write a file
+_CAN_WRITE = re.compile(r"[<>|;&`$]|(?:^| )(?:-o\b|--(?:out|output|fix|write|junit|"
+                        r"cov-report|snapshot-update|update))")
+_FILE_ARG = re.compile(r"[\w./-]+/[\w.-]+\.[A-Za-z]\w{0,4}")
 _LINT_TITLE = "## PLAN LINT: provable inconsistencies, check before executing"
 
 
-def _repo_path(tok):
-    """A backticked token as a repo path: no `./`, `:12` or `::test_name`.
+def _repo_path(tok, exists):
+    """A backticked token as a repo path: no `./`, `::test_name` or `:12`.
 
-    Only whole `./`, `../` and `/` prefixes go, so `.github/x` keeps its dot.
+    `:12` is a line number only when the file is there (`127.0.0.1:8000` is not
+    one). Only whole `./`, `../` and `/` prefixes go, so `.github/x` keeps its dot.
     """
     tok = tok.strip().strip(",;:").rstrip(".")
-    tok = re.sub(r"(?:::[\w\[\].:-]+|:\d+(?:[-:]\d+)?)$", "", tok)
-    return re.sub(r"^(?:\.{0,2}/)+", "", tok)
+    tok = re.sub(r"::[\w\[\].:-]+$", "", tok)
+    unnumbered = re.sub(r":\d+(?:[-:]\d+)?$", "", tok)
+    if unnumbered != tok and exists(re.sub(r"^(?:\.*/)+", "", unnumbered)):
+        tok = unnumbered
+    return re.sub(r"^(?:\.*/)+", "", tok)
 
 
 def spec_paths(text, known=(), root=None):
@@ -465,7 +483,7 @@ def spec_paths(text, known=(), root=None):
     which catches paths mentioned in prose.
 
     A name that no change could ever match would fail finished work for ever, so
-    commands and folders are not counted.
+    checks and folders are not counted.
     """
     if not text:
         return []
@@ -474,23 +492,36 @@ def spec_paths(text, known=(), root=None):
     if root is not None:
         root = pathlib.Path(root)
         text = text.replace(f"{root}/", "")       # absolute, but inside the project
+    known = set(known)
+
+    def exists(path):
+        return path in known or bool(root and (root / path).is_file())
+
     found = set()
     for m in re.finditer(r"`([^`\n]{2,120})`", text):
-        raw = m.group(1).strip()
-        words = raw.split()
-        if len(words) > 1 and words[0] in _COMMAND_WORDS and raw not in known:
+        raw = m.group(1).strip().removeprefix("$ ")
+        if (" " in raw and raw not in known and _CHECK_COMMAND.fullmatch(raw)
+                and not _CAN_WRITE.search(raw)):
+            # a file the check runs is required only if it is not there yet
+            if not re.match(r"(?:git|grep|rg) ", raw):
+                for arg in raw.split()[1:]:
+                    path = _repo_path(arg, exists)
+                    if (not arg.startswith(("-", "/", "~")) and _FILE_ARG.fullmatch(path)
+                            and not exists(path)):
+                        found.add(path)
             continue
-        tok = _repo_path(raw)
-        if not tok or tok.endswith("/") or (" " in tok and "/" not in tok):
+        tok = _repo_path(raw, exists)
+        slash = "/" in raw       # asked before `./` is stripped: `./Makefile` is a path
+        if not tok or tok.endswith("/") or (" " in tok and not slash):
             continue
         if root is not None and (root / tok).is_dir():
             continue
         # a leading dot is not an extension: a bare `.env` stays uncounted
-        if "/" in tok or re.search(r"\.\w{1,5}$", tok.lstrip(".")):
+        if slash or re.search(r"\.\w{1,5}$", tok.lstrip(".")):
             found.add(tok)
-    # a known file is mentioned only where it is not part of a longer path
-    # (`api.py` inside `tests/test_api.py`) or word (`app.py` inside `webapp.py`)
-    longer = set(known) | {p for p in found if len(p.split()) == 1}
+    # a known file named only inside a longer listed path (`api.py` in
+    # `tests/test_api.py`) is not a second requirement; the longer path is one
+    longer = known | {p for p in found if len(p.split()) == 1}
     for k in known:
         if k not in text:
             continue
@@ -498,7 +529,7 @@ def spec_paths(text, known=(), root=None):
         for other in longer:
             if len(other) > len(k) and k in other:
                 rest = rest.replace(other, "\0")
-        if re.search(r"(?<![\w-])" + re.escape(k) + r"(?![\w-]|\.\w)", rest):
+        if k in rest:
             found.add(k)
     return sorted(found)
 
@@ -512,6 +543,8 @@ def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
     cmd = test_command(idx) if idx else None
 
     named = spec_paths(spec, (idx.get("files") or {}).keys(), root=root)
+    # tests first: what they write (a build, a report) is not the agent's work
+    tests = run_tests(root, cmd) if (with_tests and cmd) else None
     snap = {
         "root": str(root),
         "taken_at": int(time.time()),
@@ -519,7 +552,7 @@ def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
         "files": _walk_state(root, also=named),
         "spec": spec,
         "spec_files": named,
-        "tests": run_tests(root, cmd) if (with_tests and cmd) else None,
+        "tests": tests,
     }
     try:
         p = snap_path(root, cache_dir)
