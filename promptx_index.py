@@ -400,7 +400,7 @@ def run_tests(root, cmd, timeout=900):
     try:
         p = subprocess.run(cmd, shell=True, cwd=str(root), timeout=timeout,
                            stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                           text=True)
+                           text=True, errors="replace")
         out = p.stdout or ""
         rc = p.returncode
     except subprocess.TimeoutExpired:
@@ -441,6 +441,8 @@ def spec_paths(text, known=()):
 def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
     """Record the baseline: file state, the spec, and the current test result."""
     root = pathlib.Path(root).resolve()
+    if not root.is_dir():
+        raise ValueError(f"not a directory: {root}")
     idx = index or load_index(root, cache_dir) or {}
     cmd = test_command(idx) if idx else None
 
@@ -494,6 +496,8 @@ def compare(root, cache_dir, with_tests=True):
     before = load_snapshot(root, cache_dir)
     if not before:
         return {"error": "no snapshot for this folder; run --snap first"}
+    if not root.is_dir():
+        return {"error": f"the folder no longer exists: {root}"}
 
     idx = load_index(root, cache_dir) or {}
     after_files = _walk_state(root)
@@ -530,6 +534,23 @@ def _sans_timing(summary):
     runtime, discovered because the first unit test hand-crafted identical
     strings and thereby tested the branch, not the reality."""
     return re.sub(r"\s+in\s+[\d.]+\s*s\b", "", summary or "")
+
+
+def problems(rep):
+    """Why --check must not pass. The report verdict and the exit code both
+    come from this one list, so they cannot disagree."""
+    found = []
+    if rep["spec_untouched"]:
+        found.append(f"{len(rep['spec_untouched'])} specified path(s) never changed")
+    if rep["unspecified"]:
+        found.append(f"{len(rep['unspecified'])} unspecified change(s)")
+    ta = rep.get("tests_after")
+    if ta and ta.get("returncode") is None:
+        # timed out or could not start: nothing was proven, so it cannot pass
+        found.append("the test run did not finish")
+    elif ta and ta.get("returncode") != 0:
+        found.append("tests are failing")
+    return found
 
 
 def format_report(rep):
@@ -601,16 +622,16 @@ def format_report(rep):
                          "tasks, demand a test that fails before and passes "
                          "after.")
         L.append("")
+    else:
+        L.append("TESTS  not run (no test command was detected, or --no-tests)")
+        L.append("")
 
-    problems = []
-    if rep["spec_untouched"]:
-        problems.append(f"{len(rep['spec_untouched'])} specified path(s) never changed")
-    if rep["unspecified"]:
-        problems.append(f"{len(rep['unspecified'])} unspecified change(s)")
-    if ta and ta.get("returncode") not in (0, None):
-        problems.append("tests are failing")
-    if problems:
-        L.append("FAIL: " + "; ".join(problems))
+    failed = problems(rep)
+    if failed:
+        L.append("FAIL: " + "; ".join(failed))
+    elif not ta:
+        L.append("OK (unproven): tests were not run, so only the file changes "
+                 "were checked.")
     elif indiscriminate:
         # Not a FAIL: docs-only tasks legitimately leave the suite untouched.
         # But OK would overclaim, so say exactly what was and wasn't proven.

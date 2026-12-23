@@ -325,6 +325,10 @@ def main():
                     help="with --snap/--check, skip running the test suite")
     args = ap.parse_args()
 
+    # before any model call or baseline: a typo here must not look like success
+    if args.snap and args.context and not pathlib.Path(args.context).is_dir():
+        raise SystemExit(f"promptx: -c {args.context}: not a directory")
+
     if args.check:
         if promptx_index is None:
             raise SystemExit("promptx: promptx_index.py is not installed next to promptx")
@@ -335,9 +339,7 @@ def main():
         print(promptx_index.format_report(rep))
         if rep.get("error"):
             return 2
-        bad = (rep["spec_untouched"] or rep["unspecified"]
-               or (rep.get("tests_after") or {}).get("returncode") not in (0, None))
-        return 1 if bad else 0
+        return 1 if promptx_index.problems(rep) else 0
 
     if args.folders:
         if promptx_index is None:
