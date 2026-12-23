@@ -401,11 +401,28 @@ drawHist();
 </script></div></body></html>"""
 
 
+LOOPBACK_NAMES = ("localhost", "127.0.0.1")
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a):
         pass
 
+    def _refused(self):
+        """403 anything that is not this page or a local tool. Listening on
+        127.0.0.1 is not enough: a web page open in your browser can post
+        here, and a host name rebound to 127.0.0.1 can also read the answer."""
+        host = self.headers.get("Host", "")
+        origin = self.headers.get("Origin")
+        if (host.rsplit(":", 1)[0].lower() in LOOPBACK_NAMES
+                and origin in (None, f"http://{host}")):
+            return False
+        self.send_error(403, "open this page as http://localhost")
+        return True
+
     def do_GET(self):
+        if self._refused():
+            return
         if self.path not in ("/", "/index.html"):
             self.send_error(404)
             return
@@ -418,6 +435,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_POST(self):
+        if self._refused():
+            return
         if self.path != "/api/expand":
             self.send_error(404)
             return

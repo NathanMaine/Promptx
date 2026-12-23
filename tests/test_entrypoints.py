@@ -4,11 +4,13 @@ Run:  python3 -m unittest discover -s tests -v
 Stdlib only. The model call is replaced with a fake; HTTP tests use loopback.
 """
 
+import http.client
 import io
 import json
 import pathlib
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -73,8 +75,6 @@ class ModelReplies(unittest.TestCase):
                 self.assertTrue(str(cm.exception.code).startswith("promptx:"))
 
     def test_truncated_reading_of_the_reply_is_an_error(self):
-        import http.client
-
         def broken(*a, **k):
             raise http.client.IncompleteRead(b"half")
         with mock.patch("urllib.request.urlopen", broken):
@@ -137,6 +137,58 @@ class ProjectTree(unittest.TestCase):
         with self.assertRaises(SystemExit) as cm:
             main.repo_context(self.tmp / "nope")
         self.assertIn("not a directory", str(cm.exception.code))
+
+
+class LocalPageBoundary(unittest.TestCase):
+    """promptx-web spends your key and lists your folders: only you may ask."""
+
+    def setUp(self):
+        self.srv = web.Server(("127.0.0.1", 0), web.Handler)
+        self.port = self.srv.server_address[1]
+        threading.Thread(target=self.srv.serve_forever, daemon=True).start()
+        self.addCleanup(self.srv.server_close)
+        self.addCleanup(self.srv.shutdown)
+        self.calls = []
+
+        def fake(request, model, ctx_dir):
+            self.calls.append(request)
+            return "ok", None
+        p = mock.patch.object(web, "expand", fake)
+        p.start()
+        self.addCleanup(p.stop)
+
+    def send(self, method, host, origin=None):
+        c = http.client.HTTPConnection("127.0.0.1", self.port, timeout=10)
+        self.addCleanup(c.close)
+        c.putrequest(method, "/api/expand" if method == "POST" else "/", skip_host=True)
+        c.putheader("Host", host)
+        if origin:
+            c.putheader("Origin", origin)
+        body = b'{"request": "x"}' if method == "POST" else b""
+        c.putheader("Content-Type", "text/plain")
+        c.putheader("Content-Length", str(len(body)))
+        c.endheaders(body)
+        return c.getresponse().status
+
+    def test_the_local_page_and_curl_are_accepted(self):
+        for host in (f"localhost:{self.port}", f"127.0.0.1:{self.port}"):
+            with self.subTest(host):
+                self.assertEqual(self.send("GET", host), 200)
+                self.assertEqual(self.send("POST", host), 200)
+                self.assertEqual(self.send("POST", host, f"http://{host}"), 200)
+
+    def test_another_web_page_cannot_post(self):
+        host = f"localhost:{self.port}"
+        for origin in ("https://evil.example", "null", "http://localhost:1"):
+            with self.subTest(origin):
+                self.assertEqual(self.send("POST", host, origin), 403)
+        self.assertEqual(self.calls, [])
+
+    def test_a_rebound_host_name_is_refused(self):
+        host = f"evil.example:{self.port}"
+        self.assertEqual(self.send("GET", host), 403)
+        self.assertEqual(self.send("POST", host, f"http://{host}"), 403)
+        self.assertEqual(self.calls, [])
 
 
 if __name__ == "__main__":

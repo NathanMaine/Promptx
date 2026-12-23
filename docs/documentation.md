@@ -219,6 +219,10 @@ live in `<index dir>/presets.json`; each change first copies the old file to
 
 ### Security
 
+`promptx-web` (the local page) listens on `127.0.0.1` and answers only requests
+addressed to `localhost` or `127.0.0.1`, from its own page or from a tool that
+sends no `Origin` header. Everything below is about the hosted server.
+
 **There is no authentication.** Anyone who can reach the port can spend your
 OpenRouter credits and enumerate your project directory names. Keep it on the
 LAN. Do not port-forward it.
