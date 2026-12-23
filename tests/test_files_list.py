@@ -5,6 +5,7 @@ Stdlib only, no network. A list that cannot be read in full must be ignored,
 because a half-read list excuses work the order asked for.
 """
 
+import os
 import pathlib
 import sys
 import tempfile
@@ -191,6 +192,37 @@ class Parser(unittest.TestCase):
             "FILES:\n- none\n\n### Tests\n" + more)
         self.assertEqual(self.read("FILES:\n- app.py\n\n---\n\n" + more),
                          ["app.py", "tests/test_app.py"])
+
+    def test_only_a_prohibition_sentence_ends_the_list(self):
+        more = "\n- tests/t.py"
+        self.assertUnread(
+            "FILES:\n- app.py\nDo NOT forget the test below." + more,
+            "FILES:\n- none\nDo NOT forget to create `tests/t.py`.",
+            "FILES:\n- app.py\nDo NOT forget to also update `README.md`.",
+            "FILES:\n- app.py\nDo NOT skip `tests/t.py`; it is new.")
+        for line in ("Do NOT touch `keep.py`.", "**Do NOT** edit `keep.py`."):
+            with self.subTest(line=line):
+                self.assertEqual(self.read("FILES:\n- app.py\n\n" + line), ["app.py"])
+
+    def test_more_paths_after_a_section_name_discard_the_list(self):
+        for head in ("Verification (tests):", "## Verification (test files)",
+                     "Verification: also update these", "</steps>",
+                     "Do NOT (under any circumstances) skip:"):
+            with self.subTest(head=head):
+                self.assertUnread(f"FILES:\n- app.py\n{head}\n\n- tests/t.py")
+        self.assertEqual(
+            self.read("FILES:\n- app.py\n\n## VERIFICATION\n- `git diff --stat`"), ["app.py"])
+
+    @unittest.skipIf(os.name != "posix" or os.geteuid() == 0, "needs file permissions")
+    def test_a_folder_that_cannot_be_read_does_not_crash(self):
+        with tempfile.TemporaryDirectory() as d:
+            locked = pathlib.Path(d) / "locked"
+            locked.mkdir()
+            locked.chmod(0)
+            try:
+                self.assertIsNone(self.read("FILES:\n- locked/a.py", root=d))
+            finally:
+                locked.chmod(0o700)
 
     def test_none_with_an_exception_is_not_none(self):
         for line in ("FILES: none (except README.md)", "FILES: none (only app.py changes)",

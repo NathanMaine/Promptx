@@ -547,7 +547,9 @@ _FILES_HEAD = re.compile(
 _FILES_END = re.compile(
     r"(?:#{1,6} *)?(?:\*\*)?(?:VERIFICATION|Verification|Do NOT|DO NOT|STOP RULES)"
     r"(?:\*\*)?(?: *[:(].*)?"
-    r"|(?:\*\*)?Do NOT\b.*\."                                  # a whole sentence
+    # a whole prohibition; "Do NOT forget ..." asks for more work
+    r"|(?:\*\*)?Do NOT(?:\*\*)? "
+    r"(?:touch|edit|modify|change|delete|create|add|rename|remove|rewrite)\b.*\."
     r"|<(?:verification|constraints)>|</(?:steps|files|constraints)>")
 _RULER = re.compile(r"-{3,}|\*{3,}")
 _BULLET = re.compile(r"( *)([-*+]|\d{1,2}[.)]) +(.+?) *")
@@ -567,6 +569,17 @@ _FILES_BLOCK = re.compile(
     r"(?:[ \t]*(?:[-*+]|\d{1,2}[.)]) +[`*]*[\w.@/\[\]-]+[`*]*[ \t]*(?:\n|$))+")
 
 
+def _paths_follow(lines, known, root):
+    """Is the next line a bare path bullet? Then the list did not end there."""
+    for line in lines:
+        s = line.strip()
+        if s and not _RULER.fullmatch(s):
+            b = len(line) <= _MAX_LIST_LINE and _BULLET.fullmatch(line)
+            path = _listed_path(b.group(3), known, root) if b else None
+            return bool(path) and " " not in path
+    return False
+
+
 def _listed_path(item, known, root):
     """The one path a list entry states, or None if it is not plainly one."""
     m = _ENTRY.fullmatch(item)
@@ -580,10 +593,14 @@ def _listed_path(item, known, root):
     if (not tok or len(tok.encode()) > 200                   # longer names raise OSError
             or tok.startswith(("/", "~", "[")) or tok.endswith("/") or ".." in tok.split("/")
             or (tok.startswith("_") and tok.endswith("_"))   # _emphasis_
-            or tok.lower() == "n/a" or any(c in tok for c in ";,\"'!|+*?<>{}\\")
-            or (root is not None and (root / tok).is_dir())):
+            or tok.lower() == "n/a" or any(c in tok for c in ";,\"'!|+*?<>{}\\")):
         return None
-    there = tok in known or bool(root and (root / tok).is_file())
+    try:
+        if root is not None and (root / tok).is_dir():
+            return None
+        there = tok in known or bool(root and (root / tok).is_file())
+    except OSError:                                          # unreadable folder
+        return None
     if " " in tok and "/" not in tok and not there:
         return None
     if (m.group("bare") and "/" not in tok and "." not in tok and not there
@@ -615,12 +632,14 @@ def files_list(text, known=(), root=None):
         if not (_NONE.fullmatch(rest) or re.fullmatch(r"`[^`]+`(?: *, *`[^`]+`)*\.?", rest)):
             return None
         items = ["none"] if _NONE.fullmatch(rest) else re.findall(r"`[^`]+`", rest)
-    for line in lines[start + 1:]:
+    for at, line in enumerate(lines[start + 1:], start + 1):
         if len(line) > _MAX_LIST_LINE:
             return None
         if not line.strip() or _RULER.fullmatch(line.strip()):
             continue
         if _FILES_END.fullmatch(line.strip()):
+            if _paths_follow(lines[at + 1:], known, root):
+                return None
             break
         b = _BULLET.fullmatch(line)
         if not b or rest:
