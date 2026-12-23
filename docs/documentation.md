@@ -351,14 +351,16 @@ change, and an agent that rewrites a file byte-identically has not changed
 anything.
 
 **Which paths the spec "named"** comes from backticked file paths in the work
-order, plus any indexed file the text mentions by its whole path. The system
-prompt requires full relative paths, so backticks are reliable in practice.
-Commands, folders and `:12` or `::test_name` suffixes are not counted as files,
-and a named file is watched even in a dot-folder or `build/`. The matching is
-still loose: files listed under "Do NOT" count as named, and so do names such as
-`json.loads`. Read the SPEC NAMED list before trusting a verdict. A recorded
-work order followed by no change in a watched file always fails, even if the
-work was done in an unwatched one.
+order, plus any indexed file whose name appears in the text. A name that appears
+only inside a longer listed path (`api.py` in `tests/test_api.py`) is not
+counted. Test and inspection commands (`pytest`, `npm test`, `git diff`, `ls`
+and similar), folders and `::test_name` suffixes are not counted as files. Other
+commands are, so `./scripts/test.sh --fast` still reads as a file that never
+changed. A named file is watched even in a dot-folder or `build/`. Files listed
+under "Do NOT" count as named, and so do names such as `json.loads`. Read the
+SPEC NAMED list before trusting a verdict. A recorded work order followed by no
+change in a watched file always fails, even if the work was done in an unwatched
+one.
 
 **What it still cannot tell you.** If a suite was already green it stays green
 whether the agent worked or slept. Tests prove the code works; the *diff*

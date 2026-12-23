@@ -23,7 +23,8 @@ Primary flows:
 - The prompt sent to the model describes the files that are really there, or an error says why not.
 - `--check` prints `OK` and exits 0 only when nothing it can observe contradicts the work order.
   When tests did not run, it says so.
-- `--check` does not fail finished work over a "named path" that no change could satisfy.
+- `--check` does not fail finished work over a "named path" that no change could satisfy
+  (partly met: see F2 and F17).
 - `-x` runs the agent in the project folder and reports its failure.
 
 ### b. Reliability and failure semantics
@@ -78,10 +79,11 @@ All reproduced on `0246fef`. Line numbers refer to that commit.
 
 | ID | Sev | Status | Category | Location | Gap or failure mode | Proposed fix | Verification |
 |---|---|---|---|---|---|---|---|
-| F17 | P1 | COMPLETED (`tests/test_check.py` NamedPathsCanBeSatisfied, 8 tests) | Correctness | `promptx_index.py:429-434`, `:369-389`, `:773`, `:785`, `:812` | `--check` fails finished work because the order "names" things no change can satisfy: a command containing `/`, a directory such as `tests/`, `app.py:12`, `test.py::name`, and `.github/x.yml` read as `github/x.yml`. Dot-folders and skipped folders are never watched even when named | Repair or drop only entries that can never match a changed file; watch named files wherever they are | `tests/test_check.py` |
-| F18 | P1 | COMPLETED (`tests/test_check.py` KnownFilesMatchWholePaths, 2 tests) | Correctness | `promptx_index.py:435-437` | An indexed file is matched inside a longer path or word, so an order for `tests/test_api.py` also requires `api.py` | Ignore an occurrence that is part of a longer path or word | `tests/test_check.py` |
+| F17 | P1 | COMPLETED for test and inspection commands, folders, suffixes and dot paths, after two review repairs (`tests/test_check.py`). Other commands, such as `./scripts/test.sh --fast`, still count | Correctness | `promptx_index.py:429-434`, `:369-389`, `:773`, `:785`, `:812` | `--check` fails finished work because the order "names" things no change can satisfy: a command containing `/`, a directory such as `tests/`, `app.py:12`, `test.py::name`, and `.github/x.yml` read as `github/x.yml`. Dot-folders and skipped folders are never watched even when named | Repair or drop only entries that can never match a changed file; watch named files wherever they are | `tests/test_check.py` |
+| F18 | P1 | COMPLETED after one review repair (`tests/test_check.py` KnownFilesMatchWholePaths) | Correctness | `promptx_index.py:435-437` | An indexed file is matched inside a longer path or word, so an order for `tests/test_api.py` also requires `api.py` | Ignore an occurrence inside a longer listed path. Matching inside a longer word is left as before | `tests/test_check.py` |
 | F19 | P1 | COMPLETED (`tests/test_entrypoints.py` ScannedMap, 3 tests) | Wrong context | `main.py:165-176`, `main.py:431-433`, `web.py:151-165` | After one `--scan`, the command line and local page send that map for ever. Files added since are missing from the prompt, so the model can be told to create what exists. A deleted folder still expands from its old map | Refresh the map (incremental) before using it, when the folder was scanned on this machine | `tests/test_entrypoints.py` |
 | F11 | P1 (was P3) | COMPLETED (`tests/test_entrypoints.py` Exec, 4 tests) | Silent failure | `main.py:469` | `-x` exits 0 when `opencode` fails, ends in a traceback when it is missing, and runs it in the current folder instead of the `-c` folder, so relative paths land in the wrong project | Pass `cwd`, return the exit code, name the missing tool | `tests/test_entrypoints.py` |
+| F20 | P2 | DEFERRED, from run 2 review | Verification | `promptx_index.py` `scan`, `test_command` | In a project at or over the file cap (2000 by default), files added ahead of `tests/` push the tests out of a refreshed map, so `--check` says `OK (unproven): tests were not run`. A manual rescan did the same before | Detect the test command from disk, not only the capped map | `tests/test_check.py` |
 
 ### Run 1
 
@@ -108,7 +110,20 @@ All "reproduced" items were run against the unchanged base commit.
 
 ## 4. Selected remediation batch
 
-Run 2: F17, F18, F19, F11.
+Run 2: F17, F18, F19, F11. All four landed, F17 and F18 narrower than planned.
+
+A separate reviewer audited run 2 twice. The first pass found that the first
+versions of F17 and F18 let skipped work pass, plus faults in the refresh and in
+watching named files. The second found that editing during the baseline test run
+went unnoticed. All of those are fixed with tests. The last repair (that one,
+`--add-noqa`, `-update` and bracketed test paths) was checked by tests and by
+20,000 generated orders against `main`, not re-reviewed.
+
+Left as it is, from that review:
+
+- A file mentioned only inside a skipped check command is not required.
+- A snapshot taken before this change and checked after it can show a named file
+  in a skipped folder as added. Run `--snap` again.
 
 ### Run 1
 
@@ -166,7 +181,7 @@ Commit `1773b54` says "build/ or env/"; only `build/` (and `dist/`, `venv/`,
 
 ### Deferred backlog
 
-F2 (blocked) and F6 to F16 in the table above.
+F2 (blocked), F20 and F6 to F16 (except F11) in the table above.
 
 ## 5. Final health (after remediation)
 
@@ -179,5 +194,17 @@ F2 (blocked) and F6 to F16 in the table above.
 | `bash -n` on shell scripts | OK | OK |
 | Live smoke, three front ends against a loopback stub model | not run | passed; `--check` still shows F2 (obeying Do NOT fails, breaking it passes) |
 
-Not exercised: a real model provider, the browser page in a real browser, Docker build.
+### Run 2
+
+| Check | Baseline | Final |
+|---|---|---|
+| Tests, Python 3.12.8 | 106 passed | 134 passed |
+| Tests, system Python 3.9.6 | 106 passed | 134 passed |
+| `ruff check` | 1 error (E741) | 1 error (same) |
+| `mypy *.py` | 3 errors | 3 errors (same three) |
+| `bash -n` on shell scripts | OK | OK |
+| Live smoke, three front ends against a loopback stub model | not run | passed, F2 still visible |
+
+Not exercised: a real model provider, the browser page in a real browser, Docker build, a real
+`opencode`.
 Line numbers in section 3 refer to the base commit `a95dadd`.

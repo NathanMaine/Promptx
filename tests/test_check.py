@@ -200,7 +200,8 @@ class CommandsInAWorkOrder(unittest.TestCase):
                      "`curl -s http://x/y -o static/x.js`", "`pip freeze > deploy/lock.txt`",
                      "`git rm .github/workflows/old.yml`", "`rm build/stale.js`",
                      "`ruff check --fix src/app.py`", "`pytest -q | tee docs/out.txt`",
-                     "`pytest --snapshot-update tests/unit`"):
+                     "`pytest --snapshot-update tests/unit`",
+                     "`ruff check --add-noqa build/gen.py`", "`go test ./pkg -update`"):
             with self.subTest(spec):
                 self.assertTrue(I.spec_paths(spec))
 
@@ -216,6 +217,10 @@ class CommandsInAWorkOrder(unittest.TestCase):
         self.assertEqual(I.spec_paths("`pytest tests/test_new.py -q`"), ["tests/test_new.py"])
         self.assertEqual(I.spec_paths("`pytest tests/test_old.py -q`", ["tests/test_old.py"]),
                          ["tests/test_old.py"])   # mentioned by path, as before
+
+    def test_a_new_file_with_brackets_in_its_folder_is_required(self):
+        self.assertEqual(I.spec_paths("`npm test -- app/[id]/page.test.tsx`"),
+                         ["app/[id]/page.test.tsx"])
 
     def test_a_path_prefix_does_not_hide_a_file_without_an_extension(self):
         for spec in ("Edit `./Makefile`.", "Edit `/Makefile`.", "Edit `.../Makefile`."):
@@ -275,6 +280,19 @@ class SnapshotObservation(CheckCase):
         self.write("app.py", "x = 2\n")
         rep = I.compare(self.proj, self.cache, with_tests=False)
         self.assertEqual(rep["spec_untouched"], ["dist/bundle.js"])
+
+    def test_an_edit_made_while_the_baseline_tests_run_is_still_seen(self):
+        def slow(root, cmd, timeout=900):
+            self.write("other.py", "edited by an agent that did not wait\n")
+            return {"cmd": cmd, "returncode": 0, "summary": "1 passed", "output": ""}
+        self.write("other.py", "y = 1\n")
+        with mock.patch.object(I, "test_command", return_value="slow"), \
+             mock.patch.object(I, "run_tests", slow):
+            I.scan(self.proj, self.cache)
+            I.snapshot(self.proj, self.cache, spec="Edit `app.py`.")
+        self.write("app.py", "x = 2\n")
+        rep = I.compare(self.proj, self.cache, with_tests=False)
+        self.assertEqual(rep["unspecified"], ["other.py"])
 
     def test_a_linked_folder_is_not_followed_out_of_the_project(self):
         (self.tmp / "outside").mkdir()

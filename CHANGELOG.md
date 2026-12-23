@@ -18,9 +18,10 @@ Notable changes. Bug detail (symptom, diagnosis, fix) lives in
 - A project stored under a folder named `build`, `dist`, `venv` or `target`
   was described to the model as empty.
 - `-c` with a missing folder is an error on the command line.
-- `--check` failed finished work when the order mentioned a command containing
-  `/`, a folder, a path with a line number or test name, or a dot-folder path.
-  It also required `api.py` when the order named `tests/test_api.py`.
+- `--check` failed finished work when the order mentioned a test or inspection
+  command such as `python3 -m pytest tests/`, a folder, a path with a line
+  number or test name, or a dot-folder path. It also required `api.py` when the
+  order named `tests/test_api.py`. Other commands containing `/` still count.
 - After one `--scan`, the command line and local page kept sending that map.
   It is now refreshed before use.
 - `-x` ran `opencode` in the current folder, not the `-c` folder, and exited 0

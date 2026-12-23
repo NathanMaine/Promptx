@@ -456,8 +456,8 @@ _CHECK_COMMAND = re.compile(
     r"(?: +.*)?")
 # redirects, pipes, chains, and flags that write a file
 _CAN_WRITE = re.compile(r"[<>|;&`$]|(?:^| )(?:-o\b|--(?:out|output|fix|write|junit|"
-                        r"cov-report|snapshot-update|update))")
-_FILE_ARG = re.compile(r"[\w./-]+/[\w.-]+\.[A-Za-z]\w{0,4}")
+                        r"cov-report|snapshot-update|update|add-noqa)|-update\b)")
+_FILE_ARG = re.compile(r"[\w./\[\]-]+/[\w.\[\]-]+\.[A-Za-z]\w{0,4}")
 _LINT_TITLE = "## PLAN LINT: provable inconsistencies, check before executing"
 
 
@@ -543,13 +543,18 @@ def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
     cmd = test_command(idx) if idx else None
 
     named = spec_paths(spec, (idx.get("files") or {}).keys(), root=root)
-    # tests first: what they write (a build, a report) is not the agent's work
+    files = _walk_state(root, also=named)
     tests = run_tests(root, cmd) if (with_tests and cmd) else None
+    if tests:
+        # a named file the test run itself wrote (a build) is not the agent's
+        # work. Only named files: any other edit made meanwhile must still show.
+        after = _walk_state(root, also=named)
+        files.update({p: after[p] for p in named if p in after})
     snap = {
         "root": str(root),
         "taken_at": int(time.time()),
         "vcs": idx.get("vcs"),
-        "files": _walk_state(root, also=named),
+        "files": files,
         "spec": spec,
         "spec_files": named,
         "tests": tests,
