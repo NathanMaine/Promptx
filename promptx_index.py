@@ -542,31 +542,45 @@ def spec_paths(text, known=(), root=None):
 # every mentioned path counts again.
 _FILES_HEAD = re.compile(
     r"(?:#{1,6} *)?(?:\*\*)? *FILES *(?:\*\*)? *(?::(?: *\*\*)?(?P<rest>.*))?")
-# what may follow the last entry
+# What may follow the last entry: the next section, by name. Any other heading or
+# label could be a second half of the list.
 _FILES_END = re.compile(
-    r"#{1,6} |(?:-{3,}|\*{3,})$"
-    r"|(?:\*\*)?(?:VERIFICATION|Verification|Do NOT|Do not|STOP RULES)\b")
+    r"(?:#{1,6} *)?(?:\*\*)?(?:VERIFICATION|Verification|Do NOT|DO NOT|STOP RULES)"
+    r"(?:\*\*)?(?: *[:(].*)?"
+    r"|(?:\*\*)?Do NOT\b.*\."                                  # a whole sentence
+    r"|<(?:verification|constraints)>|</(?:steps|files|constraints)>")
+_RULER = re.compile(r"-{3,}|\*{3,}")
 _BULLET = re.compile(r"( *)([-*+]|\d{1,2}[.)]) +(.+?) *")
+# the only notes read: any free text could name a second file
+_VERB = (r"(?:new(?: file)?|created?|modify|modified|edit(?:ed)?|updated?|changed?"
+         r"|deleted?|removed?)")
 _ENTRY = re.compile(
-    r"(?:\*\*)?(?:`(?P<tick>[^`]+)`|(?P<bare>[^\s`,()]+?))(?:\*\*)?"
-    r"(?P<note> *\(.*\)|:(?: .*)?| +- .*)?")
-# a note that names another file means the entry holds more than one
-_NAMES_A_PATH = re.compile(r"[/\\`]|\w\.[A-Za-z]|\b[A-Z]\w*file\b|\bLICENSE\b")
-_NONE = re.compile(r"(?i)none\.?(?: *\([^)`/]*\))?\.?")
+    r"(?:\*\*)?(?:`(?P<tick>[^`]+)`|(?P<bare>[\w.@/\[\]-]+)"
+    r"(?:::[\w\[\].:-]+|:\d+(?:[-:]\d+)?)?)(?:\*\*)?"
+    rf"(?i: *\({_VERB}\)| *: *{_VERB}\.?| +- +{_VERB}\.?)?")
+_NONE = re.compile(r"(?i)none\.?(?: *\((?:read-only(?: audit)?|report only|audit only"
+                   r"|no (?:file )?changes?)\))?\.?")
+_MAX_LIST_LINE = 1000       # longer is not a path list, and is slow to match
+# a list written with numbers is not a list of steps
+_FILES_BLOCK = re.compile(
+    r"(?m)^[#* ]*FILES[*: ]*\n(?:[ \t]*\n)*"
+    r"(?:[ \t]*(?:[-*+]|\d{1,2}[.)]) +[`*]*[\w.@/\[\]-]+[`*]*[ \t]*(?:\n|$))+")
 
 
 def _listed_path(item, known, root):
     """The one path a list entry states, or None if it is not plainly one."""
     m = _ENTRY.fullmatch(item)
-    if not m or _NAMES_A_PATH.search(m.group("note") or ""):
+    if not m:
         return None
     tok = (m.group("tick") or m.group("bare")).strip()
     tok = re.sub(r"::[\w\[\].:-]+$|:\d+(?:[-:]\d+)?$", "", tok).rstrip(".")
     if root is not None:
         tok = tok.removeprefix(f"{root}/")
     tok = re.sub(r"^(?:\./)+", "", tok)
-    if (not tok or tok.startswith(("/", "~")) or tok.endswith("/") or ".." in tok.split("/")
-            or tok.lower() == "n/a" or any(c in tok for c in "*?<>{}\\")
+    if (not tok or len(tok.encode()) > 200                   # longer names raise OSError
+            or tok.startswith(("/", "~", "[")) or tok.endswith("/") or ".." in tok.split("/")
+            or (tok.startswith("_") and tok.endswith("_"))   # _emphasis_
+            or tok.lower() == "n/a" or any(c in tok for c in ";,\"'!|+*?<>{}\\")
             or (root is not None and (root / tok).is_dir())):
         return None
     there = tok in known or bool(root and (root / tok).is_file())
@@ -588,7 +602,7 @@ def files_list(text, known=(), root=None):
     if any(re.match(r"(?i)\W{0,8}stage +\d", line) for line in lines):
         return None
     heads = [(i, m) for i, line in enumerate(lines)
-             if (m := _FILES_HEAD.fullmatch(line.strip()))]
+             if len(line) <= _MAX_LIST_LINE and (m := _FILES_HEAD.fullmatch(line.strip()))]
     if len(heads) != 1:
         return None
     start, head = heads[0]
@@ -602,9 +616,11 @@ def files_list(text, known=(), root=None):
             return None
         items = ["none"] if _NONE.fullmatch(rest) else re.findall(r"`[^`]+`", rest)
     for line in lines[start + 1:]:
-        if not line.strip():
+        if len(line) > _MAX_LIST_LINE:
+            return None
+        if not line.strip() or _RULER.fullmatch(line.strip()):
             continue
-        if _FILES_END.match(line.strip()):
+        if _FILES_END.fullmatch(line.strip()):
             break
         b = _BULLET.fullmatch(line)
         if not b or rest:
@@ -979,7 +995,7 @@ def lint_plan(text, index):
     known = set(index["files"])
     findings = []
 
-    steps = _spec_steps(text)
+    steps = _spec_steps(_FILES_BLOCK.sub("", text))
     created = {}          # path -> step number that creates it
     for num, body in steps:
         for m in _CREATE_RE.finditer(body):

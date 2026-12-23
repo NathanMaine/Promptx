@@ -350,17 +350,36 @@ size+mtime for files over 2 MB. Content hashing matters: `touch` fakes an mtime
 change, and an agent that rewrites a file byte-identically has not changed
 anything.
 
-**Which paths the spec "named"** comes from backticked file paths in the work
-order, plus any indexed file whose name appears in the text. A name that appears
-only inside a longer listed path (`api.py` in `tests/test_api.py`) is not
-counted. Test and inspection commands (`pytest`, `npm test`, `git diff`, `ls`
-and similar), folders and `::test_name` suffixes are not counted as files. Other
-commands are, so `./scripts/test.sh --fast` still reads as a file that never
-changed. A named file is watched even in a dot-folder or `build/`. Files listed
-under "Do NOT" count as named, and so do names such as `json.loads`. Read the
-SPEC NAMED list before trusting a verdict. A recorded work order followed by no
-change in a watched file always fails, even if the work was done in an unwatched
-one.
+**Which files are required.** A work order ends its steps with a `FILES:`
+section: every file to create, change or delete, or `FILES: none`. When
+`--check` can read that list, only those files are required. A change to any
+other file is unspecified and fails, including a file named under "Do NOT".
+Files the order mentions but does not list are printed as ALSO MENTIONED and are
+watched, even in a dot-folder, but not required. Read that section: a file the
+model left off its list is not demanded. `FILES: none` with no change is
+reported as `OK (unproven)`.
+
+The list is ignored unless it can be read in full: one `FILES:` heading in
+capitals, then one path per line. A path may carry only a one-word note such as
+`(new)` or `(delete)`. After the last entry comes the end of the order or the
+`VERIFICATION`, `Do NOT` or `STOP RULES` section. Anything else discards the
+list, as does an order marked CUT OFF or output in chained stages. Chained
+stages, single reply and the 4-gate build ask for no list.
+
+A bare dot-file such as `.env` is still not watched unless the list names it, so
+editing one under "Do NOT" goes unnoticed.
+
+**Without a readable list**, every file the order mentions is required:
+backticked file paths, plus any indexed file whose name appears in the text. A
+name that appears only inside a longer listed path (`api.py` in
+`tests/test_api.py`) is not counted. Test and inspection commands (`pytest`,
+`npm test`, `git diff`, `ls` and similar), folders and `::test_name` suffixes are
+not counted as files. Other commands are, so `./scripts/test.sh --fast` still
+reads as a file that never changed. A named file is watched even in a dot-folder
+or `build/`. Files listed under "Do NOT" count as named, and so do names such as
+`json.loads`. A recorded work order followed by no change in a watched file
+fails, even if the work was done in an unwatched one. Read the SPEC NAMED list
+before trusting a verdict.
 
 **What it still cannot tell you.** If a suite was already green it stays green
 whether the agent worked or slept. Tests prove the code works; the *diff*

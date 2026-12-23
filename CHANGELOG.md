@@ -5,6 +5,14 @@ Notable changes. Bug detail (symptom, diagnosis, fix) lives in
 
 ## Unreleased
 
+### Changed
+- Work orders now carry a `FILES:` list of the files to create, change or delete
+  (`FILES: none` for a task that changes nothing). `--check` requires those and
+  no others, so obeying "Do NOT edit `x`" passes and editing `x` fails. Files
+  mentioned but not listed are printed as ALSO MENTIONED. A missing, cut off or
+  unreadable list is ignored and every mentioned file counts, as before. The
+  stages, single reply and 4-gate styles ask for no list.
+
 ### Fixed
 - `--check` printed `OK` and exited 0 when the test run timed out or could not
   start. It now fails. When no tests ran it says `OK (unproven)`.

@@ -565,7 +565,7 @@ class ExpandWiring(unittest.TestCase):
             ("import them.\n", "import them.\n3b. Immediately before the VERIFICATION section, add one section headed "
              "exactly `FILES:` listing every file the agent must create, change or delete, "
              "one full relative path per line as a `- path` bullet. Nothing else goes in "
-             "it: no files that are only read, run or left alone. If no file changes, "
+             "it: no descriptions, and no files that are only read, run or left alone. If no file changes, "
              "write `FILES: none`.\n"),
             ("not padded.\n", "not padded. Never use the em dash character (U+2014); "
              "use a colon, comma, semicolon, period or parentheses instead.\n"),

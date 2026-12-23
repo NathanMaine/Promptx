@@ -66,6 +66,20 @@ first, it gets written first, and it is broken from the moment it exists. Every
 subsequent step then happens against a codebase that is already failing, which
 is how one missing file turns into a debugging session.
 
+### 3b. List what must change
+
+> *A `FILES:` section: one path per line, or `FILES: none`.*
+
+This rule is for `--check`, not for the agent. A work order names files for
+several reasons: to change them, to read them, to run them, and to leave them
+alone. `--check` used to require every one, so an agent that obeyed "Do NOT touch
+`x.py`" failed and one that edited it passed. Reading prohibitions back out of
+English was tried and failed three separate reviews. Asking the writer to state
+the list is the part code can check.
+
+The list is only trusted when every line of it can be read, and everything else
+the order mentions is still printed for a human to look at.
+
 ### 4. End with an explicit verification step
 
 > *A command to run that proves it worked.*

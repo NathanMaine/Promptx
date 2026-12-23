@@ -78,7 +78,7 @@ SHAPES = {
 - Replace vague words with numbers or named criteria: not "fast" but "within 200 ms". If no number can be inferred from the request, write "[TBD: <question for the user>]" instead of inventing one.
 - Do not use these weak phrases: adequate, as a minimum, as applicable, as appropriate, be able to, be capable of, but not limited to, easy, effective, if practical, normal, provide for, timely.
 - Give each requirement an acceptance check: "Verify R1: <how>".
-- Then give the files and the order of operations (rules 1 to 3) and the VERIFICATION section (rule 4), each mapped to requirement numbers.
+- Then give the files and the order of operations (rules 1 to 3b) and the VERIFICATION section (rule 4), each mapped to requirement numbers.
 - Under 400 words.
 """,
     },
@@ -252,7 +252,7 @@ FORMATS = {
     "markdown": {"label": "Markdown", "block": ""},
     "xml": {
         "label": "XML tags",
-        "block": """FORMAT: Structure the prompt with XML tags: <task>, <context>, <steps>, <constraints>, <verification>. Use only the tags that have content. Do not use markdown headings.
+        "block": """FORMAT: Structure the prompt with XML tags: <task>, <context>, <steps>, <constraints>, <verification>. Use only the tags that have content. Do not use markdown headings. A FILES: section, where one is required, goes as plain lines between </steps> and <verification>.
 """,
     },
     "plain": {

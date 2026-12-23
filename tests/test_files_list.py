@@ -7,6 +7,8 @@ because a half-read list excuses work the order asked for.
 
 import pathlib
 import sys
+import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -119,7 +121,7 @@ class Parser(unittest.TestCase):
     def test_the_shapes_a_model_writes(self):
         for body in ("- a.py\n- src/b.py", "- `a.py`\n- `src/b.py`", "* a.py\n* src/b.py",
                      "1. a.py\n2. src/b.py", "- ./a.py\n\n- src/b.py:12",
-                     "- a.py (new)\n- src/b.py: add the parser",
+                     "- a.py (new)\n- src/b.py: modified",
                      "- `a.py` - delete\n- **`src/b.py`**"):
             with self.subTest(body=body):
                 self.assertEqual(self.read("FILES:\n" + body), ["a.py", "src/b.py"])
@@ -144,8 +146,10 @@ class Parser(unittest.TestCase):
 
     def test_where_the_list_ends(self):
         for tail in ("\n\n## VERIFICATION\n- run it", "\nVERIFICATION:\n- run it",
-                     "\n\nDo NOT:\n- touch `z.py`", "\n\n**Do NOT** touch `z.py`",
-                     "\n\nSTOP RULES\nWARNING: x", "\n\n---\nnotes",
+                     "\n\nDo NOT:\n- touch `z.py`", "\n\n**Do NOT** touch `z.py`.",
+                     "\n</steps>\n\n<verification>\nrun it\n</verification>",
+                     "\n\nSTOP RULES\nWARNING: x", "\n\n---\n\n## VERIFICATION",
+                     "\n\n## Verification (paste output)", "\nDO NOT:\n- touch `z.py`",
                      I.lint_block(["`z.py` is odd"])):
             with self.subTest(tail=tail):
                 self.assertEqual(self.read("FILES:\n- a.py" + tail), ["a.py"])
@@ -173,6 +177,51 @@ class Parser(unittest.TestCase):
             "FILES: a.py, b.py",
             "FILES:")
 
+    def test_nothing_after_the_entries_is_silently_dropped(self):
+        more = "- tests/test_app.py"
+        self.assertUnread(
+            "FILES:\n- app.py\n\n### Tests\n" + more,
+            "FILES:\n- app.py\n# tests\n" + more,
+            "FILES:\n- app.py\nVerification tests (new):\n" + more,
+            "FILES:\n- app.py\n\n## Verification tests\n" + more,
+            "FILES:\n- app.py\nDo not forget the tests:\n" + more,
+            "FILES:\n- app.py\nDo NOT forget these:\n" + more,
+            "FILES:\n- app.py\nDo NOT forget these\n" + more,
+            "FILES:\n- app.py\n\n## Step 2\nEdit `b.py`.",
+            "FILES:\n- none\n\n### Tests\n" + more)
+        self.assertEqual(self.read("FILES:\n- app.py\n\n---\n\n" + more),
+                         ["app.py", "tests/test_app.py"])
+
+    def test_none_with_an_exception_is_not_none(self):
+        for line in ("FILES: none (except README.md)", "FILES: none (only app.py changes)",
+                     "FILES:\n- none (besides README.md)", "FILES: none (but the README)",
+                     "FILES: none (read-only except the README)"):
+            with self.subTest(line=line):
+                self.assertIsNone(self.read(line))
+
+    def test_a_note_that_may_name_a_second_file(self):
+        for entry in ("app.py (and the README)", "app.py - also the CHANGELOG",
+                      "app.py (and .gitignore)", "app.py: plus its test",
+                      "app.py: add the parser"):
+            with self.subTest(entry=entry):
+                self.assertIsNone(self.read("FILES:\n- " + entry))
+
+    def test_punctuation_is_not_part_of_a_path(self):
+        for entry in ("app.py;", '"app.py"', "'app.py'", "[app.py]", "_app.py_", "app.py!",
+                      "app.py;b.py", "app.py+b.py", "`app.py;b.py`"):
+            with self.subTest(entry=entry):
+                self.assertIsNone(self.read("FILES:\n- " + entry))
+        self.assertEqual(self.read("FILES:\n- app/[id]/page.tsx\n- pkg/__init__.py"),
+                         ["app/[id]/page.tsx", "pkg/__init__.py"])
+
+    def test_oversized_lines_neither_crash_nor_stall(self):
+        with tempfile.TemporaryDirectory() as d:
+            self.assertIsNone(self.read("FILES:\n- " + "a" * 300 + ".py", root=d))
+        start = time.perf_counter()
+        self.read("FILES" + " " * 40000 + "x")
+        self.read("FILES:\n- a" + " " * 40000 + "x")
+        self.assertLess(time.perf_counter() - start, 1)
+
     def test_things_that_are_not_the_list(self):
         self.assertUnread("", "1. Edit `a.py`.", "Files:\n- a.py",
                           "FILES to change are below.\n- a.py")
@@ -185,6 +234,14 @@ class Parser(unittest.TestCase):
         self.assertUnread("### Stage 1: page\nFILES:\n- a.html\n\n### Stage 2: style")
 
 
+class Lint(unittest.TestCase):
+    def test_a_numbered_list_is_not_read_as_steps(self):
+        text = ("1. Read `app.py`.\n2. Read `b.py`.\n3. Create `new.py`.\n\n"
+                "FILES:\n1. `new.py`\n\n## VERIFICATION\nVERBATIM")
+        index = {"files": {"app.py": {}, "b.py": {}}}
+        self.assertEqual(I.lint_plan(text, index), [])
+
+
 class Prompts(unittest.TestCase):
     def test_every_front_end_asks_for_the_list(self):
         for mod in (main, web, server):
@@ -192,6 +249,10 @@ class Prompts(unittest.TestCase):
                 with self.subTest(module=mod.__name__, prompt=name):
                     self.assertIn("headed exactly `FILES:`", getattr(mod, name))
                     self.assertIn("`FILES: none`", getattr(mod, name))
+
+    def test_the_requirements_shape_names_the_list_rule(self):
+        o = S.normalize({"shape": "requirements"})
+        self.assertIn("rules 1 to 3b", S.system_prompt(server.SYSTEM, o))
 
     def test_styles_that_cannot_carry_one_say_so(self):
         for shape in ("stages", "single", "four_gate"):
