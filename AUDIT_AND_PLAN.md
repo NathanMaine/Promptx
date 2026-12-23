@@ -93,7 +93,7 @@ All "reproduced" items were run against the unchanged base commit.
 | ID | Sev | Status | Category | Location | Gap or failure mode | Proposed fix | Verification |
 |---|---|---|---|---|---|---|---|
 | F1 | P0 | COMPLETED (`tests/test_check.py`, 7 tests) | False success | `promptx_index.py:610`, `main.py:339`, `promptx_index.py:441` | `--check` prints `OK` and exits 0 when the test run timed out or could not start. `--snap` of a missing folder records 0 files and `--check` says `OK`. Non-UTF-8 test output can raise. Reproduced | One shared verdict function; unrun tests are stated; `--snap` rejects a missing folder; decode with replacement | `tests/test_check.py` |
-| F2 | P1 | On `feat/files-list`, not merged: "Do NOT" is fixed for orders with a readable FILES list; name-like and read-only parts remain (see "F2: the FILES list"); the run 1 rewrite failed three reviews and was reverted. The command, `app.py` and dot-path parts are fixed as F17 and F18 | Correctness | `promptx_index.py:419-438` | Files named under "Do NOT" count as required work: obeying gives `FAIL`, violating counts as done. Backticked commands containing `/` and names such as `json.loads` count as files. A known `app.py` matches inside `src/app.py`. `lstrip("./")` mangles dot-files. Reproduced, still present | Have every work order end with a fixed `FILES:` list and parse that (prompt contract change) | Must keep `RequiredFilesAreNotDropped` in `tests/test_check.py` passing |
+| F2 | P1 | BLOCKED (Needs Human Review). `feat/files-list` is not fit to merge: it can still excuse asked work (see "F2: the FILES list"); the run 1 rewrite failed three reviews and was reverted. The command, `app.py` and dot-path parts are fixed as F17 and F18 | Correctness | `promptx_index.py:419-438` | Files named under "Do NOT" count as required work: obeying gives `FAIL`, violating counts as done. Backticked commands containing `/` and names such as `json.loads` count as files. A known `app.py` matches inside `src/app.py`. `lstrip("./")` mangles dot-files. Reproduced, still present | Have every work order end with a fixed `FILES:` list and parse that (prompt contract change) | Must keep `RequiredFilesAreNotDropped` in `tests/test_check.py` passing |
 | F3 | P1 | COMPLETED (`tests/test_entrypoints.py` ModelReplies) | Silent failure | `server.py:395-412`, `web.py:210-227`, `main.py:264-281` | `content: null`, `choices: null` or a non-JSON reply raises (hosted page: connection drops with no response). An empty reply is returned as success; with an indexed folder it becomes a work order holding only a verification block; `-x` would run it. Reproduced | Validate the reply at the boundary; empty is a named error | `tests/test_entrypoints.py` |
 | F4 | P1 | COMPLETED (`tests/test_entrypoints.py` ProjectTree) | Wrong context | `server.py:298`, `web.py:137`, `main.py:149` | A project under any folder named `build`, `dist`, `venv` or `target` is sent to the model as empty, because the skip list is matched against ancestors. CLI `-c` with a typo sends "(empty directory)". Reproduced | Match the skip list below the root only; CLI rejects a missing folder | `tests/test_entrypoints.py` |
 | F5 | P1 | COMPLETED (`tests/test_entrypoints.py` LocalPageBoundary) | Security boundary | `web.py:387-406` | The local page accepts any `Host` and any `Origin`. A web page open in the browser can POST to it and spend the API key; through DNS rebinding it could also read file names of any folder (`web.py` has no root restriction). Found by reading; the failing test confirms the missing check, not a browser exploit | Accept only loopback `Host`, and same-origin `Origin` when present | `tests/test_entrypoints.py` |
@@ -184,7 +184,7 @@ Commit `1773b54` says "build/ or env/"; only `build/` (and `dist/`, `venv/`,
 
 ### Deferred backlog
 
-F2 (in progress, below), F20 and F6 to F16 (except F7 and F11) in the table above.
+F2 (blocked, below), F20 and F6 to F16 (except F7 and F11) in the table above.
 
 ### F2: the FILES list
 
@@ -199,7 +199,20 @@ The first version let the list replace every other mention. A separate reviewer
 audited it twice and found lists that were half read, and a model could also
 leave a file off; both let skipped work pass. The owner chose the two-condition
 rule instead. A third pass found that the first reader of "Do NOT" excused
-sentences that asked for work; it now excuses one plain ban only.
+sentences that asked for work. It was narrowed to "a ban verb, then no second
+clause", and a fourth pass still found requests it excuses. Reproduced on
+`bbe22ca`, each drops `src/k.py`, which `main` requires:
+
+- `**Do NOT edit `keep.py`.** Add the regression test in `src/k.py`.`
+- `Do NOT edit `keep.py` because the fix belongs in `src/k.py`.`
+- `Do NOT edit `keep.py` -- put the change in `src/k.py`.`
+- `Do NOT rewrite `src/k.py` (append a new section).`
+
+So the branch must not be merged, and the description of "Under Do NOT" in
+`docs/documentation.md` on that branch claims more than the code does. Work on
+the reader stopped here. Options: match a whole clause against a closed form (the
+reviewer trialled it), or have the model list the files it must not change and
+stop reading English.
 
 Open:
 
