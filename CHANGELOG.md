@@ -8,10 +8,10 @@ Notable changes. Bug detail (symptom, diagnosis, fix) lives in
 ### Fixed
 - `--check` printed `OK` and exited 0 when the test run timed out or could not
   start. It now fails. When no tests ran it says `OK (unproven)`.
-- `--check` counted files named under "Do NOT" as required work, so obeying
-  the list failed and breaking it passed. Commands and names such as
-  `json.loads` are no longer counted as files. A recorded work order followed
-  by no change on disk fails.
+- `--check` printed `OK` for a recorded work order that named no file and was
+  followed by no change on disk. It now fails. Dot-files and skipped folders
+  such as `build/` are not watched, so finished work done only there fails too
+  when the order names no file.
 - `--snap` refuses a folder that does not exist.
 - A model reply that is empty, null or not JSON is now an error. It could
   crash the request or return an empty work order.

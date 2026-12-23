@@ -366,11 +366,8 @@ def _file_sha(path):
         return None
 
 
-def _walk_state(root, also=()):
-    """{relpath: {size, mtime, sha}} for everything worth watching.
-
-    also: paths to watch even though the walk skips them (the work order named
-    a dot-file, say); without this they could only ever read as UNTOUCHED."""
+def _walk_state(root):
+    """{relpath: {size, mtime, sha}} for everything worth watching."""
     root = pathlib.Path(root).resolve()
     state = {}
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
@@ -384,16 +381,12 @@ def _walk_state(root, also=()):
                 st = full.stat()
             except OSError:
                 continue
-            state[str(full.relative_to(root))] = _file_state(full, st)
-    for rel in also:
-        full = root / rel
-        if rel not in state and ".." not in rel.split("/") and full.is_file():
-            state[rel] = _file_state(full, full.stat())
+            state[str(full.relative_to(root))] = {
+                "size": st.st_size,
+                "mtime": int(st.st_mtime),
+                "sha": _file_sha(full),
+            }
     return state
-
-
-def _file_state(full, st):
-    return {"size": st.st_size, "mtime": int(st.st_mtime), "sha": _file_sha(full)}
 
 
 def run_tests(root, cmd, timeout=900):
@@ -423,145 +416,24 @@ def run_tests(root, cmd, timeout=900):
             "output": out[-4000:]}
 
 
-_FILE_EXT = CODE_EXT | DOC_EXT | CONF_EXT | {
-    ".html", ".css", ".scss", ".sql", ".xml", ".lock", ".example", ".service",
-    ".rules", ".ipynb", ".vue", ".svelte", ".proto", ".tf", ".mod", ".sum",
-    ".ps1", ".bat", ".kts", ".m", ".mm", ".scala", ".lua", ".dart", ".ex", ".exs",
-    ".zig", ".nix", ".properties", ".gradle", ".csv", ".svg", ".cmake", ".jsonl",
-    ".astro", ".mdx"}
-_FILE_NAMES = {".env", ".gitignore", ".dockerignore", "Dockerfile", "Makefile"}
-# Which paths are off limits. Missing a required file is the worse error (an
-# agent that did nothing would pass), and English clauses cannot be split
-# reliably, so a path is left out in only two unmistakable shapes: under a
-# "Do NOT" title, or in a sentence that is nothing but the prohibition.
-# Anything else counts as named.
-_VERB = (r"(?:modify|edit|touch|change|rewrite|reformat|delete|remove|overwrite|"
-         r"create|rename|move|refactor|update|replace|make (?:any )?changes to)")
-# a negated list ends in "or"; "do not refactor, edit x" asks for an edit
-_VERBS = _VERB + r"(?:(?:, " + _VERB + r"){0,4},? or " + _VERB + r"|/" + _VERB + r")?"
-_PATH = r"(?:`[^`\n]{1,120}`|[\w./-]{0,120}\w\.\w+)"
-_PATHS = _PATH + r"(?:(?:, ?(?:or |and )?| or | and )" + _PATH + r"){0,10}"
-_NOT = r"(?:do not|don['\u2019]t|never|must not|should not|shall not)"
-_ONLY_FORBIDS = re.compile(
-    r"(?:(?:(?:you|the agent|the change) )?" + _NOT + r":? " + _VERBS + " " + _PATHS +
-    r"|no (?:changes|edits|modifications) to " + _PATHS +
-    r"|(?:keep|leave) " + _PATHS + r" (?:unchanged|untouched|alone|as[- ]is)"
-    r"|" + _PATHS + r"(?:"
-    r" (?:must|should|shall) not (?:be (?:modified|edited|changed|touched|deleted|rewritten)|change)"
-    r"| (?:(?:must|should|shall) )?(?:stays?|remains?) (?:unchanged|untouched)"
-    r"|(?::| -)? " + _NOT + " " + _VERB + r"(?: it| this file)?"
-    r"| \(" + _NOT + " " + _VERB + r"(?: it| this file)?\)))[.!;]?",
-    re.I)
-_DONOT_TITLE = re.compile(
-    r"(?:do not|don['\u2019]ts?|do nots)(?: section| list| do any of the following"
-    r"| (?:modify|edit|touch|change)(?: these(?: files)?)?)?"
-    r"|(?:files )?you must not (?:modify|edit|touch|change)", re.I)
-_BULLET = re.compile(r"^\s*(?:[-*+]|(\d+)[.)])\s+")
-_SHELL_FENCE = re.compile(
-    r"^[ \t]*(```|~~~)[ \t]*(?:bash|sh|shell|zsh|console)\b.*?(?:^[ \t]*\1|\Z)",
-    re.M | re.S | re.I)
-# a bare command outside a shell fence: cut from the command word onward. A
-# line with backticks is an instruction that mentions things, so it is kept.
-_COMMAND = re.compile(
-    r"(^[ \t]*(?:(?:[-*+]|\d+[.)])[ \t]+)?(?:[Rr]un:?[ \t]+)?(?:\$[ \t]+)?)"
-    r"(?:python3?|pytest|npm|npx|pnpm|yarn|cargo test|go test|git|ruff|mypy|bash|sh)"
-    r"[ \t][^`\n]*$", re.M)
-
-
-def _bare(line):
-    """A line or sentence without its markdown dressing, single-spaced."""
-    text = " ".join(line.replace("**", "").split())
-    return re.sub(r"^(?:(?:#{1,6}|[-*+>]|R?\d{1,3}[.)]) )+", "", text)
-
-
-def _is_donot_title(line):
-    text = _bare(line)
-    if text.lower() in ("<do_not>", "<do-not>", "<donot>"):
-        return True
-    text = re.sub(r" ?\([^()`]{0,60}\)", "", text).rstrip(": ")
-    return bool(_DONOT_TITLE.fullmatch(text))
-
-
-def _asked_text(text):
-    """The work order without its commands and without what it forbids.
-
-    Every work order carries a "Do NOT" section. Counting the files named
-    there as required work failed an agent for obeying it, and counted a
-    violation as work done.
-    """
-    kept = []
-    item = None   # in a "Do NOT" section: () before its first line, then (indent, kind)
-    for line in _COMMAND.sub(r"\1", _SHELL_FENCE.sub("", text)).splitlines():
-        if _is_donot_title(line):
-            item = ()
-            continue
-        if item is not None:
-            if not line.strip():
-                item = None if item else ()
-                continue
-            bullet = _BULLET.match(line)
-            here = (len(line) - len(line.lstrip()),
-                    ("num" if bullet.group(1) else "dash") if bullet else "text")
-            if not line.lstrip().startswith(("#", "<")):
-                if not item:
-                    item = here
-                    continue
-                if here[0] > item[0] or here == item:
-                    continue
-            item = None
-        kept.append(" ".join(
-            sentence for sentence in re.split(r"(?<=[.;!?])\s+", line)
-            if not _ONLY_FORBIDS.fullmatch(_bare(sentence))))
-    return "\n".join(kept)
-
-
-def spec_paths(text, known=(), root=None):
-    """Repo-relative paths a work order asks to change.
+def spec_paths(text, known=()):
+    """Repo-relative paths a work order actually names.
 
     Backticked tokens are the reliable signal; the system prompt requires full
     relative paths, and models comply. Anything already in the index counts too,
-    which catches paths mentioned in prose, and so does any backticked file that
-    exists under root. Commands, routes, directories and names like
-    `json.loads` are not files, and forbidden files are not asked for.
+    which catches paths mentioned in prose.
     """
     if not text:
         return []
-    if root is not None:
-        root = pathlib.Path(root)
-        text = text.replace(f"{root}/", "")      # absolute, but inside the project
-    asked = _asked_text(text)
-    known = set(known)
     found = set()
-    # every span is matched, however short, so the backticks stay paired
-    for m in re.finditer(r"`([^`\n]*)`", asked):
-        tok = m.group(1).strip().strip(",;:").rstrip(".")
-        if len(tok) > 200:
+    for m in re.finditer(r"`([^`\n]{2,120})`", text):
+        tok = m.group(1).strip().strip(",.;:")
+        if " " in tok and "/" not in tok:
             continue
-        tok = re.sub(r"(?:::[\w\[\].:-]+|:\d+(?:[-:]\d+)?)$", "", tok)   # a.py:12, t.py::test
-        tok = re.sub(r"^(?:\./)+", "", tok)
-        if not 2 <= len(tok) <= 120 or tok.startswith(("/", "~", "-")) or ".." in tok.split("/"):
-            continue
-        if root is not None and (root / tok).is_file():
-            found.add(tok)
-            continue
-        if re.search(r"[|;&$<>*{}=]", tok):
-            continue
-        # a space means a command, unless the folder it names is really there
-        if re.search(r"\s", tok) and not (root is not None and "/" in tok
-                                          and (root / tok).parent.is_dir()):
-            continue
-        base = tok.rsplit("/", 1)[-1]
-        if (base in _FILE_NAMES or os.path.splitext(base)[1].lower() in _FILE_EXT
-                or ("/" in tok and re.search(r"\.\w{1,10}$", base))):
-            found.add(tok)
-    # a path inside a backticked command is not a request to change it
-    prose = re.sub(
-        r"`([^`\n]*)`",
-        lambda m: (" " if re.search(r"\s", m.group(1).strip())
-                   and m.group(1).strip() not in known else m.group(0)),
-        asked)
+        if "/" in tok or re.search(r"\.\w{1,5}$", tok):
+            found.add(tok.lstrip("./"))
     for k in known:
-        if re.search(r"(?<![\w./-])(?:\./)?" + re.escape(k) + r"(?![\w/-]|\.\w)", prose):
+        if k in text:
             found.add(k)
     return sorted(found)
 
@@ -574,12 +446,12 @@ def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
     idx = index or load_index(root, cache_dir) or {}
     cmd = test_command(idx) if idx else None
 
-    named = spec_paths(spec, (idx.get("files") or {}).keys(), root=root)
+    named = spec_paths(spec, (idx.get("files") or {}).keys())
     snap = {
         "root": str(root),
         "taken_at": int(time.time()),
         "vcs": idx.get("vcs"),
-        "files": _walk_state(root, also=named),
+        "files": _walk_state(root),
         "spec": spec,
         "spec_files": named,
         "tests": run_tests(root, cmd) if (with_tests and cmd) else None,
@@ -629,7 +501,7 @@ def compare(root, cache_dir, with_tests=True):
         return {"error": f"the folder no longer exists: {root}"}
 
     idx = load_index(root, cache_dir) or {}
-    after_files = _walk_state(root, also=before.get("spec_files") or ())
+    after_files = _walk_state(root)
     modified, added, deleted = _changed(before["files"], after_files)
     touched = set(modified) | set(added) | set(deleted)
 
@@ -682,7 +554,8 @@ def problems(rep):
     changed = rep["modified"] or rep["added"] or rep["deleted"]
     if rep["had_spec"] and not rep["spec_named"] and not changed:
         # no paths parsed, so "untouched" cannot catch an agent that did nothing
-        found.append("nothing changed on disk since the work order was recorded")
+        found.append("nothing changed in any watched file since the work order "
+                     "was recorded (dot-files and skipped folders are not watched)")
     return found
 
 

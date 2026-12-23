@@ -346,16 +346,14 @@ size+mtime for files over 2 MB. Content hashing matters: `touch` fakes an mtime
 change, and an agent that rewrites a file byte-identically has not changed
 anything.
 
-**Which paths the spec "named"** comes from backticked file paths in the work
-order, plus any indexed file that appears in the text. The system prompt requires
-full relative paths, so backticks are reliable in practice. A path is left out
-only when it sits under a "Do NOT" title, when its sentence is nothing but a
-prohibition ("Do not edit `x`.", "Keep `x` unchanged."), or when it appears
-inside a command. Changing such a file then shows up as UNSPECIFIED. A sentence
-that does anything else keeps all its paths ("Do not add features or modify
-`x`" still counts `x`), as does a file the order only asks the agent to read, so
-read the SPEC NAMED list. A recorded work order followed by no change on disk
-always fails.
+**Which paths the spec "named"** comes from backticked tokens in the work
+order, plus anything already in the index that appears in the text. The system
+prompt requires full relative paths, so backticks are reliable in practice. The
+matching is loose: files listed under "Do NOT" and backticked commands that
+contain a `/` count as named. Dot-files and skipped folders such as `build/`
+are never watched. Read the SPEC NAMED list before trusting a verdict. A
+recorded work order followed by no change in a watched file always fails, even
+if the work was done in an unwatched one.
 
 **What it still cannot tell you.** If a suite was already green it stays green
 whether the agent worked or slept. Tests prove the code works; the *diff*
