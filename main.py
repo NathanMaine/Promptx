@@ -414,8 +414,8 @@ def main():
         src = "clipboard spec" if spec else "no spec (baseline only)"
         t = snap["tests"]["summary"] if snap["tests"] else "not run"
         print(f"snapshot: {len(snap['files'])} files · {src} · "
-              f"{len(snap['spec_files'])} path(s) "
-              f"{'in the FILES list' if snap['listed'] else 'named'} · tests: {t}")
+              f"{len(snap['spec_files'])} path(s) named"
+              f"{' (FILES list read)' if snap['listed'] else ''} · tests: {t}")
         print(f"when the agent is done:  promptx -c {args.context!r} --check")
         return 0
 
@@ -453,8 +453,8 @@ def main():
                                       with_tests=not args.no_tests, index=idx)
         n = len(snap["spec_files"])
         print(f"\n\033[2m── snapshot: {len(snap['files'])} files, "
-              f"{n} path(s) "
-              f"{'in the FILES list' if snap['listed'] else 'parsed from this work order'}"
+              f"{n} path(s) parsed from this work order"
+              f"{' (FILES list read)' if snap['listed'] else ''}"
               f"{'' if snap['tests'] is None else ', tests: ' + snap['tests']['summary']}"
               f"\033[0m", file=sys.stderr)
         print(f"\033[2m   when the agent is done:  promptx -c {args.context} --check\033[0m",

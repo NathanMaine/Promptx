@@ -352,12 +352,17 @@ anything.
 
 **Which files are required.** A work order ends its steps with a `FILES:`
 section: every file to create, change or delete, or `FILES: none`. When
-`--check` can read that list, only those files are required. A change to any
-other file is unspecified and fails, including a file named under "Do NOT".
-Files the order mentions but does not list are printed as ALSO MENTIONED and are
-watched, even in a dot-folder, but not required. Read that section: a file the
-model left off its list is not demanded. `FILES: none` with no change is
-reported as `OK (unproven)`.
+`--check` can read that list, a file is excused only when both are true: it is
+not on the list, and the order names it nowhere but under "Do NOT". Changing an
+excused file is unspecified and fails. Excused files are printed as NOT REQUIRED
+and are watched, even in a dot-folder. So a file the model left off its list is
+still required if the steps or VERIFICATION name it, and a file that is only to
+be read counts as required too. `FILES: none` with nothing required and no change
+is reported as `OK (unproven)`.
+
+"Under Do NOT" means a sentence that starts with "Do NOT", "Do not" or "Don't",
+or the list under a "Do NOT" heading. Wording that asks for work ("do not forget",
+"except", "without", "only") is not excused.
 
 The list is ignored unless it can be read in full: one `FILES:` heading in
 capitals, then one path per line. A path may carry only a one-word note such as

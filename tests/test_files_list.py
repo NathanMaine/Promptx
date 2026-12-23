@@ -48,8 +48,8 @@ class Verdict(CheckCase):
     def test_obeying_do_not_passes(self):
         code, out = self.run_check(order("- app.py"), ["app.py"])
         self.assertEqual(code, 0, out)
-        self.assertIn("ALSO MENTIONED", out)
-        self.assertIn("keep.py", out)
+        self.assertIn("NOT REQUIRED (1)", out)
+        self.assertIn("? keep.py", out)
 
     def test_breaking_do_not_fails(self):
         code, out = self.run_check(order("- app.py"), ["app.py", "keep.py"])
@@ -61,8 +61,32 @@ class Verdict(CheckCase):
         self.assertEqual(code, 1, out)
         self.assertIn("[UNTOUCHED] src/new.py", out)
 
+    def test_a_file_the_list_forgot_is_still_required(self):
+        spec = order("- app.py").replace("Run `git diff --stat`.",
+                                         "Add a NEW test `tests/test_bug.py`.")
+        code, out = self.run_check(spec, ["app.py"])
+        self.assertEqual(code, 1, out)
+        self.assertIn('[UNTOUCHED] tests/test_bug.py   <- not in the FILES list, '
+                      'but named outside "Do NOT"', out)
+
+    def test_none_does_not_excuse_a_file_the_steps_create(self):
+        code, out = self.run_check("1. Create `src/new.py`.\n\nFILES: none", [])
+        self.assertEqual(code, 1, out)
+        self.assertIn("[UNTOUCHED] src/new.py", out)
+
+    def test_a_listed_file_is_required_even_under_do_not(self):
+        code, out = self.run_check(order("- app.py\n- keep.py"), ["app.py"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("[UNTOUCHED] keep.py", out)
+
+    def test_a_file_that_is_only_read_counts_as_on_main(self):
+        """The accepted cost: nothing outside "Do NOT" is ever excused."""
+        code, out = self.run_check("1. Read `keep.py` and report.\n\nFILES: none", [])
+        self.assertEqual(code, 1, out)
+        self.assertIn("[UNTOUCHED] keep.py", out)
+
     def test_none_with_no_change_passes_and_claims_nothing(self):
-        spec = order("- none", "Do NOT edit `app.py`.")
+        spec = "Report the Python version.\n\nFILES: none\n\nDo NOT edit `app.py`."
         code, out = self.run_check(spec, [])
         self.assertEqual(code, 0, out)
         self.assertIn("lists no files", out.splitlines()[-1])
@@ -107,7 +131,7 @@ class Verdict(CheckCase):
         self.write("app.py", "x = 2\n")
         code, out = self.cli("-c", str(self.proj), "--check", "--no-tests")
         self.assertEqual(code, 0, out)
-        self.assertIn("from the FILES list", out)
+        self.assertIn('(the FILES list, plus files named outside "Do NOT")', out)
 
 
 class Parser(unittest.TestCase):
@@ -264,6 +288,50 @@ class Parser(unittest.TestCase):
     def test_chained_stages_are_ignored(self):
         """One stage's list would excuse every other stage's file."""
         self.assertUnread("### Stage 1: page\nFILES:\n- a.html\n\n### Stage 2: style")
+
+
+class Prohibitions(unittest.TestCase):
+    """What counts as "under Do NOT". Anything unsure stays required, as on main."""
+
+    def left(self, text):
+        return I.spec_paths(I.outside_do_not(text))
+
+    def test_sections_and_sentences_that_prohibit(self):
+        for text in ("Do NOT touch `k.py`.",
+                     "Do not edit `k.py` to make the tests pass.",
+                     "- **Do NOT** rewrite `k.py`",
+                     "1. Fix it. Don't change `k.py`.",
+                     "## Do NOT\n- Modify `k.py`.",
+                     "Do NOT:\n\n- edit `k.py`\n\n- touch `pkg/k.py`",
+                     "**Do NOT:**\n1. touch `k.py`\n2. touch `pkg/k.py`",
+                     "## Do NOT\nRewrite `k.py`."):
+            with self.subTest(text=text):
+                self.assertEqual(self.left(text), [])
+
+    def test_wording_that_asks_for_work_is_not_excused(self):
+        for text in ("Do NOT forget to update `k.py`.",
+                     "Do not skip `k.py`.",
+                     "Do NOT leave `k.py` untested.",
+                     "Do NOT commit without updating `k.py`.",
+                     "Do NOT touch anything except `k.py`.",
+                     "Do NOT edit any file other than `k.py`.",
+                     "Do NOT only patch the caller, fix `k.py`.",
+                     "Do NOT:\n- forget `k.py`",
+                     "## Do NOT\n- Rename it. Update `k.py` too.",
+                     "Edit `k.py`, do not rename it."):
+            with self.subTest(text=text):
+                self.assertEqual(self.left(text), ["k.py"])
+
+    def test_the_section_ends_where_the_list_ends(self):
+        head = "## Do NOT\n- Modify `a.py`.\n"
+        for tail in ("\n## VERIFICATION\nRun `k.py`", "\nVERIFICATION:\n- run `k.py`",
+                     "\n1. Update `k.py`.", "Then update `k.py`.", "  - and add `k.py`",
+                     "\nFILES:\n- `k.py`"):
+            with self.subTest(tail=tail):
+                self.assertEqual(self.left(head + tail), ["k.py"])
+
+    def test_a_prohibition_keeps_the_rest_of_its_line(self):
+        self.assertEqual(self.left("Do NOT edit `a.py`; add the test in `k.py`."), ["k.py"])
 
 
 class Lint(unittest.TestCase):

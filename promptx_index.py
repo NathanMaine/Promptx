@@ -657,6 +657,46 @@ def files_list(text, known=(), root=None):
     return sorted(set(paths))
 
 
+# "Under Do NOT", for excusing a file the FILES list left off. Read narrowly: what
+# is not plainly a prohibition stays required.
+_DONT_HEAD = re.compile(
+    r"(?:#{1,6} *)?(?:\*\*)? *(?:Do NOT|DO NOT|Do not) *(?:\*\*)? *:? *(?:\*\*)?")
+_DONT = re.compile(r"(?i)(?:\*\*)?(?:do not|don't)(?:\*\*)?:? ")
+# "do not forget ...", "touch nothing except ..." ask for work
+_ASKS_FOR_WORK = re.compile(
+    r"(?i)^\W*(?:forget|skip|omit|neglect|leave|fail|stop|just|merely)\b"
+    r"|\b(?:except|unless|without|until|before|besides|other than|instead|only)\b")
+_SENTENCE = re.compile(r"(?<=[.;!?])\s+")
+
+
+def outside_do_not(text):
+    """The work order without its prohibitions."""
+    out = []
+    section = None      # "" just under a Do NOT heading, then its bullet shape
+    for line in text.splitlines():
+        s = line.strip()
+        if _DONT_HEAD.fullmatch(s):
+            section = ""
+            continue
+        b = _BULLET.fullmatch(line) if len(line) <= _MAX_LIST_LINE else None
+        item = False    # is this line an entry of a Do NOT section?
+        if section is not None and s:
+            shape = b and (b[1], "1" if b[2][0].isdigit() else b[2])
+            if shape and section in ("", shape):
+                section, item = shape, True
+            else:       # the section is over, unless it is one line of prose
+                item = section == "" and not s.startswith("#")
+                section = None
+        kept = []
+        for i, sentence in enumerate(_SENTENCE.split(b[3] if b else s)):
+            m = _DONT.match(sentence)
+            banned = sentence[m.end():] if m else sentence if item and i == 0 else None
+            if banned is None or _ASKS_FOR_WORK.search(re.sub(r"`[^`]*`", "", banned)):
+                kept.append(sentence)
+        out.append(" ".join(kept))
+    return "\n".join(out)
+
+
 def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
     """Record the baseline: file state, the spec, and the current test result."""
     root = pathlib.Path(root).resolve()
@@ -668,7 +708,15 @@ def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
     known = (idx.get("files") or {}).keys()
     mentioned = spec_paths(spec, known, root=root)
     listed = files_list(spec, known, root=root)
-    named = mentioned if listed is None else listed       # what must change
+    # what must change. The list alone never excuses a file: it must also be
+    # named nowhere but under "Do NOT", so a short list cannot drop asked work
+    off_list = []
+    if listed is None:
+        named = mentioned
+    else:
+        asked = spec_paths(outside_do_not(spec), known, root=root)
+        off_list = sorted(set(asked) - set(listed))
+        named = sorted(set(listed) | set(asked))
     others = sorted(set(mentioned) - set(named))
     watched = sorted(set(named) | set(others))            # a forbidden edit must show
     files = _walk_state(root, also=watched)
@@ -687,6 +735,7 @@ def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
         "spec_files": named,
         "listed": listed is not None,
         "mentioned": others,
+        "off_list": off_list,
         "tests": tests,
     }
     try:
@@ -755,7 +804,8 @@ def compare(root, cache_dir, with_tests=True):
         "had_spec": bool(before.get("spec")),
         "modified": modified, "added": added, "deleted": deleted,
         "listed": bool(before.get("listed")),
-        "also_mentioned": [p for p in before.get("mentioned") or [] if p not in touched],
+        "not_required": [p for p in before.get("mentioned") or [] if p not in touched],
+        "off_list": before.get("off_list") or [],
         "spec_named": sorted(named),
         "spec_done": done,
         "spec_untouched": untouched,
@@ -806,21 +856,23 @@ def format_report(rep):
     L.append("")
 
     if rep["had_spec"]:
-        source = ("from the FILES list" if rep.get("listed")
+        source = ('the FILES list, plus files named outside "Do NOT"' if rep.get("listed")
                   else "no readable FILES list, so every file mentioned counts")
         L.append(f"SPEC NAMED {len(rep['spec_named'])} PATH(S)  ({source})")
         for p in rep["spec_done"]:
             L.append(f"  [changed]   {p}")
         for p in rep["spec_untouched"]:
-            L.append(f"  [UNTOUCHED] {p}   <- named in the spec, never changed")
+            why = ('not in the FILES list, but named outside "Do NOT"'
+                   if p in (rep.get("off_list") or ()) else "named in the spec, never changed")
+            L.append(f"  [UNTOUCHED] {p}   <- {why}")
         if not rep["spec_named"]:
             L.append("  (the FILES list says none)" if rep.get("listed")
                      else "  (no paths parsed out of the work order)")
         L.append("")
-        if rep.get("also_mentioned"):
-            L.append(f"ALSO MENTIONED ({len(rep['also_mentioned'])}) "
-                     f"- not in the FILES list, so not required")
-            for p in rep["also_mentioned"]:
+        if rep.get("not_required"):
+            L.append(f"NOT REQUIRED ({len(rep['not_required'])}) "
+                     f"- named only under \"Do NOT\" and not in the FILES list")
+            for p in rep["not_required"]:
                 L.append(f"  ? {p}")
             L.append("")
     else:

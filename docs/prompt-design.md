@@ -77,8 +77,10 @@ alone. `--check` used to require every one, so an agent that obeyed "Do NOT touc
 English was tried and failed three separate reviews. Asking the writer to state
 the list is the part code can check.
 
-The list is only trusted when every line of it can be read, and everything else
-the order mentions is still printed for a human to look at.
+The list is not trusted on its own. A review showed that a model can leave a file
+off it, and a parser can half read it, and either one would excuse skipped work.
+So a file is excused only when two things agree: it is not on the list, and the
+order names it nowhere but under "Do NOT".
 
 ### 4. End with an explicit verification step
 

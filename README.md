@@ -566,7 +566,7 @@ asking the claimant more firmly.
 test result) together with the work order. `--check` looks again afterwards:
 
 ```
-SPEC NAMED 2 PATH(S)  (from the FILES list)
+SPEC NAMED 2 PATH(S)  (the FILES list, plus files named outside "Do NOT")
   [changed]   src/calc.py
   [UNTOUCHED] README.md   <- named in the spec, never changed
 
@@ -584,9 +584,9 @@ promptx runs the tests itself, on your machine; the agent's pasted output is
 never consulted. Exit code 1 on any mismatch, so it composes:
 `promptx -c . --check && git commit -am "done"`.
 
-The required files come from the work order's `FILES:` list, so a file named
-under "Do NOT" is not demanded and editing it fails the check. See the
-[documentation](docs/documentation.md) for what happens when there is no list.
+A file named only under "Do NOT", and left off the work order's `FILES:` list,
+is not demanded, and editing it fails the check. See the
+[documentation](docs/documentation.md) for the exact rule.
 
 ---
 
