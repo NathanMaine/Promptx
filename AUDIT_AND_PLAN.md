@@ -1,6 +1,7 @@
 # promptx audit and remediation plan
 
-Date: 2026-12-23. Base commit: `a95dadd` (0.9.2). Branch: `audit/remediation-2026-12-23`.
+Two runs, both 2026-12-23. Run 1 started at `a95dadd` (0.9.2) and is merged (PR #7).
+Run 2 started at `0246fef` on branch `audit/remediation-2026-12-23-run2`.
 
 ## 1. Platform intent and definition of good and successful completion
 
@@ -22,6 +23,8 @@ Primary flows:
 - The prompt sent to the model describes the files that are really there, or an error says why not.
 - `--check` prints `OK` and exits 0 only when nothing it can observe contradicts the work order.
   When tests did not run, it says so.
+- `--check` does not fail finished work over a "named path" that no change could satisfy.
+- `-x` runs the agent in the project folder and reports its failure.
 
 ### b. Reliability and failure semantics
 
@@ -42,7 +45,9 @@ Primary flows:
 - `ruff check .`, `mypy *.py`, `bash -n` on the shell scripts.
 - Live smoke: run each front end against a stub model server on loopback.
 
-## 2. Baseline health (before any change)
+## 2. Baseline health
+
+### Run 1, before any change
 
 | Command | Result |
 |---|---|
@@ -55,7 +60,31 @@ Primary flows:
 Coverage gap: no test touched `main.py`, `web.py`, `scan`, `snapshot`, `compare`,
 `format_report`, `spec_paths`, `run_tests` or `repo_context`.
 
+### Run 2, before any change (`0246fef`)
+
+| Command | Result |
+|---|---|
+| `python3 -m unittest discover -s tests` | 106 passed on Python 3.12.8 and on system 3.9.6 |
+| `ruff check --no-cache .` | 1 error: E741 `promptx_index.py:413` |
+| `mypy --no-incremental *.py` | 3 errors: `server.py:28`, `web.py:35`, `main.py:47` |
+| `bash -n scripts/*.sh scripts/pre-commit install.sh` | OK. `shellcheck` not installed |
+| CI | None |
+
 ## 3. Prioritized findings
+
+### Found or raised in run 2
+
+All reproduced on `0246fef`. Line numbers refer to that commit.
+
+| ID | Sev | Status | Category | Location | Gap or failure mode | Proposed fix | Verification |
+|---|---|---|---|---|---|---|---|
+| F17 | P1 | COMPLETED (`tests/test_check.py` NamedPathsCanBeSatisfied, 8 tests) | Correctness | `promptx_index.py:429-434`, `:369-389`, `:773`, `:785`, `:812` | `--check` fails finished work because the order "names" things no change can satisfy: a command containing `/`, a directory such as `tests/`, `app.py:12`, `test.py::name`, and `.github/x.yml` read as `github/x.yml`. Dot-folders and skipped folders are never watched even when named | Repair or drop only entries that can never match a changed file; watch named files wherever they are | `tests/test_check.py` |
+| F18 | P1 | SELECTED | Correctness | `promptx_index.py:435-437` | An indexed file is matched inside a longer path or word, so an order for `tests/test_api.py` also requires `api.py` | Ignore an occurrence that is part of a longer path or word | `tests/test_check.py` |
+| F19 | P1 | SELECTED | Wrong context | `main.py:165-176`, `main.py:431-433`, `web.py:151-165` | After one `--scan`, the command line and local page send that map for ever. Files added since are missing from the prompt, so the model can be told to create what exists. A deleted folder still expands from its old map | Refresh the map (incremental) before using it, when the folder was scanned on this machine | `tests/test_entrypoints.py` |
+| F11 | P1 (was P3) | SELECTED | Silent failure | `main.py:469` | `-x` exits 0 when `opencode` fails, ends in a traceback when it is missing, and runs it in the current folder instead of the `-c` folder, so relative paths land in the wrong project | Pass `cwd`, return the exit code, name the missing tool | `tests/test_entrypoints.py` |
+
+### Run 1
+
 
 All "reproduced" items were run against the unchanged base commit.
 
@@ -67,11 +96,10 @@ All "reproduced" items were run against the unchanged base commit.
 | F4 | P1 | COMPLETED (`tests/test_entrypoints.py` ProjectTree) | Wrong context | `server.py:298`, `web.py:137`, `main.py:149` | A project under any folder named `build`, `dist`, `venv` or `target` is sent to the model as empty, because the skip list is matched against ancestors. CLI `-c` with a typo sends "(empty directory)". Reproduced | Match the skip list below the root only; CLI rejects a missing folder | `tests/test_entrypoints.py` |
 | F5 | P1 | COMPLETED (`tests/test_entrypoints.py` LocalPageBoundary) | Security boundary | `web.py:387-406` | The local page accepts any `Host` and any `Origin`. A web page open in the browser can POST to it and spend the API key; through DNS rebinding it could also read file names of any folder (`web.py` has no root restriction). Found by reading; the failing test confirms the missing check, not a browser exploit | Accept only loopback `Host`, and same-origin `Origin` when present | `tests/test_entrypoints.py` |
 | F6 | P2 | DEFERRED | Robustness | `server.py:1685-1761`, `server.py:548`, `server.py:315` | Wrong JSON types (`[1]`, `{"dir": 5}`) drop the connection with no response. A push with a non-object file entry is accepted and then breaks every expansion for that folder. Reproduced | Type-check the body and index entries; catch at the handler and return a JSON error | Handler tests per route |
-| F7 | P2 | DEFERRED | Correctness | `promptx_index.py:315-331` | `presets.json` shows up as a folder named `?` in the picker after saving a preset; snapshot files show as duplicate 0-file rows in `--folders`. Reproduced | Skip files whose name is not an index hash | Unit test on `list_indexed` |
+| F7 | P2 | DEFERRED | Correctness | `promptx_index.py:315-331` | `presets.json` shows up as a folder named `?` in the picker after saving a preset; snapshot files show as duplicate 0-file rows in `--folders`, and after `--snap` the hosted picker shows the project with 0 files. Reproduced | Skip files whose name is not an index hash | Unit test on `list_indexed` |
 | F8 | P2 | DEFERRED | Robustness | `promptx_index.py:401-409` | A test timeout kills the shell but can leave its child processes running. Inferred, not reproduced | Start in a new session and kill the process group | Test with a sleeping child |
 | F9 | P2 | DEFERRED | Verification | `.github/` | No CI: the suite, lint and typecheck run only by hand | Add a workflow running the commands in 1d | First green run |
 | F10 | P3 | DEFERRED | Static checks | see baseline | 1 ruff and 3 mypy errors | Rename `l`; annotate the optional imports | `ruff`, `mypy` |
-| F11 | P3 | DEFERRED | Robustness | `main.py:433` | `-x` ignores the `opencode` exit code, and a missing `opencode` ends in a traceback | Check the return code; name the missing tool | CLI test |
 | F12 | P3 | DEFERRED | Robustness | `promptx_index.py:305`, `server.py:604` | Index files are written non-atomically; a concurrent read can see half a file and silently fall back to file names | Temp file plus `os.replace` | Unit test |
 | F14 | P2 | DEFERRED, part of F2 | Correctness | `promptx_index.py` `lint_plan`, `spec_paths` | The PLAN LINT section appended to a work order names files in backticks, so a file it warns about counts as required work | Settle with F2: parse only the `FILES:` list | `tests/test_check.py` |
 | F15 | P2 | DEFERRED | Verification | `promptx_index.py` `_walk_state`, `problems` | Dot-files, dot-folders and skipped folders such as `build/` are never watched, so editing a forbidden `.env` goes unnoticed (same before this work). New with the no-change rule: an order that names no file and is carried out only in those places now fails, where `main` said `OK`. Reproduced with `.env`, `.env.example`, `.github/workflows/ci.yml` and `build/gen.py`. The failure message says they are not watched | Watch files the order names, wherever they are | `tests/test_check.py` |
@@ -79,6 +107,10 @@ All "reproduced" items were run against the unchanged base commit.
 | F13 | P3 | DEFERRED | Duplication | three front ends | System prompt, `repo_context`, key lookup and reply handling are copied per front end, so fixes must be made three times | Shared module; needs `Dockerfile` and `install.sh` changes | Existing suite |
 
 ## 4. Selected remediation batch
+
+Run 2: F17, F18, F19, F11.
+
+### Run 1
 
 F1, F2, F3, F4, F5, in that order, each Red, Green, verify, commit. F1, F3, F4
 and F5 landed. F2 did not.
@@ -125,6 +157,12 @@ Commit `1773b54` says "build/ or env/"; only `build/` (and `dist/`, `venv/`,
    setups behind an authenticating reverse proxy.
 4. **What does "named in the spec" mean for read-only references?** (Also see F2: a fixed `FILES:` list would settle both.) "Read `x.py` first" still
    counts `x.py` as required work, so `--check` reports it `UNTOUCHED`.
+
+5. **`-x` runs a work order that is marked CUT OFF.** The warning goes to the agent along
+   with the incomplete steps. Refusing to execute would be safer and changes behavior.
+6. **Names such as `json.loads` or `Task.due` still count as files.** No rule can tell them
+   from a new file with an unusual extension without risking a dropped requirement. A
+   `FILES:` list (F2) settles it.
 
 ### Deferred backlog
 

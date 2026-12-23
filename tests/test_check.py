@@ -133,6 +133,67 @@ class MissingFolder(CheckCase):
         self.assertIn("no longer exists", out)
 
 
+class NamedPathsCanBeSatisfied(CheckCase):
+    """A named entry that no change can satisfy fails finished work for ever."""
+
+    def finished(self, spec, *edits):
+        """--check problems after the work `spec` asks for was really done."""
+        (self.proj / "app.py").unlink(missing_ok=True)   # that is F18's case
+        for rel in ("src/app.py", "tests/test_app.py", ".github/workflows/ci.yml",
+                    "build/gen.py"):
+            self.write(rel, "old = 1\n")
+        I.scan(self.proj, self.cache)
+        I.snapshot(self.proj, self.cache, spec=spec, with_tests=False)
+        for rel in edits:
+            self.write(rel, "new = 2\n")
+        rep = I.compare(self.proj, self.cache, with_tests=False)
+        return I.problems(rep), rep["spec_named"]
+
+    def check(self, spec, *edits):
+        with self.subTest(spec):
+            found, named = self.finished(spec, *edits)
+            self.assertEqual(found, [])
+            self.assertEqual(named, sorted(edits))
+
+    def test_commands_and_folders_are_not_files(self):
+        self.check("Edit `src/app.py`. Run `python3 -m pytest tests/ -q`.", "src/app.py")
+        self.check("Edit `src/app.py`. Run `npm test -- tests/unit`.", "src/app.py")
+        self.check("Edit `src/app.py`; tests live in `tests/`.", "src/app.py")
+        self.check("Edit `src/app.py`, the only module under `src`.", "src/app.py")
+
+    def test_line_and_test_suffixes_name_the_file(self):
+        self.check("Fix `src/app.py:12`.", "src/app.py")
+        self.check("Fix `src/app.py:12-20` and `tests/test_app.py::Case::test_x[a.b]`.",
+                   "src/app.py", "tests/test_app.py")
+
+    def test_dot_folders_keep_their_name_and_are_watched(self):
+        self.check("Edit `.github/workflows/ci.yml`.", ".github/workflows/ci.yml")
+        self.check("Add `.github/workflows/release.yml`.", ".github/workflows/release.yml")
+
+    def test_a_named_file_in_a_skipped_folder_is_watched(self):
+        self.check("Edit `build/gen.py`.", "build/gen.py")
+
+    def test_absolute_paths_inside_the_project(self):
+        self.check(f"Edit `{self.proj}/src/app.py`.", "src/app.py")
+
+    def test_a_skipped_named_file_still_fails(self):
+        for spec in ("Edit `.github/workflows/ci.yml`.", "Edit `./src/app.py:3`.",
+                     "Create `bin/serve` and `docs/my notes.md`."):
+            with self.subTest(spec):
+                found, _ = self.finished(spec)
+                self.assertTrue(found and "never changed" in found[0], found)
+
+    def test_a_path_outside_the_project_is_never_read(self):
+        (self.tmp / "secret.txt").write_text("x\n")
+        found, _ = self.finished("Read `../secret.txt`.")
+        snap = I.load_snapshot(self.proj, self.cache)
+        self.assertFalse([k for k in snap["files"] if "secret" in k], snap["files"])
+
+    def test_the_lint_block_adds_nothing_of_its_own(self):
+        lint = I.lint_block(["`gone/x.py` is referenced but does not exist"])
+        self.check("Edit `src/app.py`.\n" + lint, "src/app.py")
+
+
 class RequiredFilesAreNotDropped(unittest.TestCase):
     """A required file that goes missing here lets an agent that skipped it pass.
     A rewrite of the parser did that for each of these and was reverted."""

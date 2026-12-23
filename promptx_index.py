@@ -366,8 +366,11 @@ def _file_sha(path):
         return None
 
 
-def _walk_state(root):
-    """{relpath: {size, mtime, sha}} for everything worth watching."""
+def _walk_state(root, also=()):
+    """{relpath: {size, mtime, sha}} for everything worth watching.
+
+    also: files the work order named. They are watched even where the walk does
+    not go (a dot-folder, build/), or they could only ever read as UNTOUCHED."""
     root = pathlib.Path(root).resolve()
     state = {}
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
@@ -381,12 +384,16 @@ def _walk_state(root):
                 st = full.stat()
             except OSError:
                 continue
-            state[str(full.relative_to(root))] = {
-                "size": st.st_size,
-                "mtime": int(st.st_mtime),
-                "sha": _file_sha(full),
-            }
+            state[str(full.relative_to(root))] = _file_state(full, st)
+    for rel in also:
+        full = root / rel
+        if rel not in state and ".." not in rel.split("/") and full.is_file():
+            state[rel] = _file_state(full, full.stat())
     return state
+
+
+def _file_state(full, st):
+    return {"size": st.st_size, "mtime": int(st.st_mtime), "sha": _file_sha(full)}
 
 
 def run_tests(root, cmd, timeout=900):
@@ -416,22 +423,56 @@ def run_tests(root, cmd, timeout=900):
             "output": out[-4000:]}
 
 
-def spec_paths(text, known=()):
+# A backticked token that starts like this and has arguments is a command. Only
+# commands that do not create files are listed: `touch src/new.py` may be the one
+# place a required file is named.
+_COMMAND_WORDS = ("python", "python3", "pytest", "npm", "npx", "pnpm", "yarn", "node",
+                  "cargo", "go", "make", "git", "ruff", "mypy", "bash", "sh", "pip",
+                  "pip3", "uv", "docker", "curl", "cd", "grep", "ls", "cat", "rg")
+_LINT_TITLE = "## PLAN LINT: provable inconsistencies, check before executing"
+
+
+def _repo_path(tok):
+    """A backticked token as a repo path: no `./`, `:12` or `::test_name`.
+
+    Only whole `./`, `../` and `/` prefixes go, so `.github/x` keeps its dot.
+    """
+    tok = tok.strip().strip(",;:").rstrip(".")
+    tok = re.sub(r"(?:::[\w\[\].:-]+|:\d+(?:[-:]\d+)?)$", "", tok)
+    return re.sub(r"^(?:\.{0,2}/)+", "", tok)
+
+
+def spec_paths(text, known=(), root=None):
     """Repo-relative paths a work order actually names.
 
     Backticked tokens are the reliable signal; the system prompt requires full
     relative paths, and models comply. Anything already in the index counts too,
     which catches paths mentioned in prose.
+
+    A name that no change could ever match would fail finished work for ever, so
+    commands and folders are not counted.
     """
     if not text:
         return []
+    # our own appended block repeats names from the text above it
+    text = text.split(_LINT_TITLE)[0]
+    if root is not None:
+        root = pathlib.Path(root)
+        text = text.replace(f"{root}/", "")       # absolute, but inside the project
     found = set()
     for m in re.finditer(r"`([^`\n]{2,120})`", text):
-        tok = m.group(1).strip().strip(",.;:")
-        if " " in tok and "/" not in tok:
+        raw = m.group(1).strip()
+        words = raw.split()
+        if len(words) > 1 and words[0] in _COMMAND_WORDS and raw not in known:
             continue
-        if "/" in tok or re.search(r"\.\w{1,5}$", tok):
-            found.add(tok.lstrip("./"))
+        tok = _repo_path(raw)
+        if not tok or tok.endswith("/") or (" " in tok and "/" not in tok):
+            continue
+        if root is not None and (root / tok).is_dir():
+            continue
+        # a leading dot is not an extension: a bare `.env` stays uncounted
+        if "/" in tok or re.search(r"\.\w{1,5}$", tok.lstrip(".")):
+            found.add(tok)
     for k in known:
         if k in text:
             found.add(k)
@@ -446,12 +487,12 @@ def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
     idx = index or load_index(root, cache_dir) or {}
     cmd = test_command(idx) if idx else None
 
-    named = spec_paths(spec, (idx.get("files") or {}).keys())
+    named = spec_paths(spec, (idx.get("files") or {}).keys(), root=root)
     snap = {
         "root": str(root),
         "taken_at": int(time.time()),
         "vcs": idx.get("vcs"),
-        "files": _walk_state(root),
+        "files": _walk_state(root, also=named),
         "spec": spec,
         "spec_files": named,
         "tests": run_tests(root, cmd) if (with_tests and cmd) else None,
@@ -501,7 +542,7 @@ def compare(root, cache_dir, with_tests=True):
         return {"error": f"the folder no longer exists: {root}"}
 
     idx = load_index(root, cache_dir) or {}
-    after_files = _walk_state(root)
+    after_files = _walk_state(root, also=before.get("spec_files") or ())
     modified, added, deleted = _changed(before["files"], after_files)
     touched = set(modified) | set(added) | set(deleted)
 
@@ -835,7 +876,7 @@ def lint_block(findings):
     """Render findings as a section appended to the work order."""
     if not findings:
         return ""
-    L = ["", "## PLAN LINT: provable inconsistencies, check before executing", ""]
+    L = ["", _LINT_TITLE, ""]
     for f in findings:
         L.append(f"- {f}")
     return "\n".join(L)
