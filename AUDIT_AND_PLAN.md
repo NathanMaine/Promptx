@@ -122,6 +122,9 @@ went unnoticed. All of those are fixed with tests. The last repair (that one,
 Left as it is, from that review:
 
 - A file mentioned only inside a skipped check command is not required.
+- F2 now reaches dot-folders and skipped folders. A "Do NOT" entry such as
+  `.github/workflows/ci.yml` used to fail `--check` whatever the agent did; now
+  obeying it fails and breaking it passes, as for any other forbidden file.
 - A snapshot taken before this change and checked after it can show a named file
   in a skipped folder as added. Run `--snap` again.
 
