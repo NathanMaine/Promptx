@@ -163,10 +163,10 @@ def repo_context(root, max_files=600):
 
 
 def load_idx(root):
-    """The stored index for a folder, or None."""
+    """The stored index for a folder, refreshed, or None."""
     if promptx_index is None or not root:
         return None
-    idx = promptx_index.load_index(root, INDEX_DIR)
+    idx = promptx_index.current_index(root, INDEX_DIR)
     return idx if (idx and idx.get("files")) else None
 
 

@@ -272,6 +272,10 @@ is reused untouched, so re-scanning after editing two files parses two files.
 `force=True` on the API (not exposed as a CLI flag) re-parses everything;
 it is needed only if the extractor itself changed.
 
+`promptx` and `promptx-web` run that incremental refresh each time they use the
+map, so files added since `--scan` are in the prompt. A map pushed from another
+machine is used as it is. The hosted page refreshes only when you press Rescan.
+
 ### Two prompts, not one
 
 When an index is present, promptx swaps `SYSTEM` for `SYSTEM_DEEP`, which

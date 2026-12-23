@@ -245,6 +245,21 @@ def load_index(root, cache_dir):
         return None
 
 
+def current_index(root, cache_dir):
+    """The stored index, brought up to date if this machine can see the folder.
+
+    None if there is none, or the folder is gone. A map pushed from another
+    machine is returned as it is: its files are not here to be read.
+    """
+    idx = load_index(root, cache_dir)
+    if not idx or idx.get("remote"):
+        return idx
+    try:
+        return scan(root, cache_dir)     # incremental: unchanged files are not re-read
+    except ValueError:                   # not a directory any more
+        return None
+
+
 def scan(root, cache_dir, force=False):
     """Walk the folder and build (or refresh) its index.
 

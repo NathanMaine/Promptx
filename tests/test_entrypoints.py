@@ -139,6 +139,67 @@ class ProjectTree(unittest.TestCase):
         self.assertIn("not a directory", str(cm.exception.code))
 
 
+class ScannedMap(unittest.TestCase):
+    """The map sent to the model must describe the files that are there now."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = pathlib.Path(tmp.name).resolve()
+        self.proj, self.cache = self.tmp / "proj", self.tmp / "cache"
+        self.proj.mkdir()
+        (self.proj / "app.py").write_text("def old(): pass\n")
+        promptx_index.scan(self.proj, self.cache)
+        self.sent = []
+        for p in (mock.patch.object(main, "INDEX_DIR", self.cache),
+                  mock.patch.object(web, "INDEX_DIR", self.cache),
+                  mock.patch.object(main, "api_key", return_value="k"),
+                  mock.patch.object(web, "api_key", return_value="k"),
+                  mock.patch("urllib.request.urlopen", self.model)):
+            p.start()
+            self.addCleanup(p.stop)
+
+    def model(self, req, timeout=None):
+        self.sent.append(json.loads(req.data)["messages"][-1]["content"])
+        return _Response(reply("1. Edit `app.py`."))
+
+    def cli(self):
+        argv = ["promptx", "--raw", "-c", str(self.proj), "add a thing"]
+        with mock.patch.object(sys, "argv", argv), mock.patch("sys.stdout", io.StringIO()):
+            main.main()
+
+    def page(self):
+        text, err = web.expand("add a thing", "some/model", str(self.proj))
+        self.assertIsNone(err)
+
+    def test_a_file_added_since_the_scan_is_in_the_prompt(self):
+        for name, ask in (("cli", self.cli), ("page", self.page)):
+            with self.subTest(name):
+                (self.proj / f"added_{name}.py").write_text("def new(): pass\n")
+                ask()
+                self.assertIn(f"added_{name}.py", self.sent[-1])
+
+    def test_a_deleted_folder_is_an_error_not_its_old_map(self):
+        (self.proj / "app.py").unlink()
+        self.proj.rmdir()
+        with self.assertRaises(SystemExit) as cm:
+            self.cli()
+        self.assertIn("not a directory", str(cm.exception.code))
+        self.assertIsNotNone(web.expand("add a thing", "some/model", str(self.proj))[1])
+        self.assertEqual(self.sent, [])
+
+    def test_a_pushed_map_is_used_as_it_is(self):
+        cached = promptx_index.cache_path(self.proj, self.cache)
+        data = json.loads(cached.read_text())
+        data.update(remote=True, files={"from_the_laptop.py": {"size": 1, "mtime": 1}})
+        cached.write_text(json.dumps(data))
+        for ask in (self.cli, self.page):
+            ask()
+            self.assertIn("from_the_laptop.py", self.sent[-1])
+            self.assertNotIn("app.py  (", self.sent[-1])
+        self.assertEqual(json.loads(cached.read_text()), data)
+
+
 class LocalPageBoundary(unittest.TestCase):
     """promptx-web spends your key and lists your folders: only you may ask."""
 

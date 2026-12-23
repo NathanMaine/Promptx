@@ -152,11 +152,11 @@ def deep_context(root):
     """Structural map for a folder, if `promptx -c DIR --scan` has built one.
 
     This UI has no Scan button; scanning is a CLI action. If an index exists it
-    is used automatically, so the two tools stay in sync.
+    is used automatically, and refreshed first, so the two tools stay in sync.
     """
     if promptx_index is None or not root:
         return None
-    idx = promptx_index.load_index(root, INDEX_DIR)
+    idx = promptx_index.current_index(root, INDEX_DIR)
     if not idx or not idx.get("files"):
         return None
     return promptx_index.render(idx)
