@@ -134,18 +134,18 @@ def repo_context(root, max_files=600):
     skip = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist",
             "build", ".next", "target", ".mypy_cache", ".pytest_cache", ".ruff_cache"}
     out = []
-    for p in sorted(root.rglob("*")):
-        if any(s in p.parts for s in skip):
-            continue
-        if p.is_file():
-            try:
-                out.append(str(p.relative_to(root)))
-            except ValueError:
-                continue
-            if len(out) >= max_files:
-                out.append("... (truncated)")
-                break
-    return ("\n".join(out) if out else "(empty)"), None
+    # skip names are matched below the root only: a project that lives under a
+    # folder called build or env must not read as empty
+    for dirpath, dirnames, filenames in os.walk(root):
+        dirnames[:] = [d for d in dirnames if d not in skip]
+        for name in filenames:
+            full = pathlib.Path(dirpath, name)
+            if name not in skip and full.is_file():
+                out.append(full.relative_to(root))
+    names = [str(p) for p in sorted(out)[:max_files]]
+    if len(out) >= max_files:
+        names.append("... (truncated)")
+    return ("\n".join(names) if names else "(empty)"), None
 
 
 def deep_context(root):

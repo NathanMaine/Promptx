@@ -101,5 +101,43 @@ class ModelReplies(unittest.TestCase):
             self.assertEqual(main.expand("x", "m"), "1. Create `a.py`.")
 
 
+class ProjectTree(unittest.TestCase):
+    """The file list sent to the model must describe what is really there."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = pathlib.Path(tmp.name).resolve()
+
+    def make(self, under):
+        root = self.tmp / under / "proj"
+        for rel in ("app.py", "src/a.py", "src.py", "node_modules/x.js",
+                    "src/build/out.js", "dist/y.js"):
+            (root / rel).parent.mkdir(parents=True, exist_ok=True)
+            (root / rel).write_text("x\n")
+        return root
+
+    def trees(self, root, max_files=600):
+        with mock.patch.object(server, "PROJECT_ROOTS", [str(self.tmp)]):
+            return (server.repo_context(str(root), max_files)[0],
+                    web.repo_context(str(root), max_files)[0],
+                    main.repo_context(root, max_files))
+
+    def test_skip_names_above_the_project_do_not_hide_it(self):
+        for under in ("build", "dist", "env", "venv", "target"):
+            with self.subTest(under):
+                for tree in self.trees(self.make(under)):
+                    self.assertEqual(tree, "app.py\nsrc/a.py\nsrc.py")
+
+    def test_truncation_keeps_path_order(self):
+        for tree in self.trees(self.make("ok"), max_files=2):
+            self.assertEqual(tree, "app.py\nsrc/a.py\n... (truncated)")
+
+    def test_command_line_refuses_a_missing_folder(self):
+        with self.assertRaises(SystemExit) as cm:
+            main.repo_context(self.tmp / "nope")
+        self.assertIn("not a directory", str(cm.exception.code))
+
+
 if __name__ == "__main__":
     unittest.main()
