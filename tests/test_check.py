@@ -323,6 +323,11 @@ class SpecOnDisk(CheckCase):
     def test_absolute_paths_inside_the_project_are_named(self):
         self.assertEqual(self.named(f"Edit `{self.proj}/app.py`."), ["app.py"])
 
+    def test_a_new_file_in_a_folder_with_a_space_is_named(self):
+        self.write("my app/old.py", "x\n")
+        self.assertEqual(self.named("Create `my app/new.py`. Check with `cat my app/new.py`."),
+                         ["my app/new.py"])
+
     def test_a_work_order_followed_by_no_change_is_not_ok(self):
         I.snapshot(self.proj, self.cache, spec="Make the retry logic better.",
                    with_tests=False)

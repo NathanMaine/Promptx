@@ -544,7 +544,11 @@ def spec_paths(text, known=(), root=None):
         if root is not None and (root / tok).is_file():
             found.add(tok)
             continue
-        if re.search(r"\s|[|;&$<>*{}=]", tok):
+        if re.search(r"[|;&$<>*{}=]", tok):
+            continue
+        # a space means a command, unless the folder it names is really there
+        if re.search(r"\s", tok) and not (root is not None and "/" in tok
+                                          and (root / tok).parent.is_dir()):
             continue
         base = tok.rsplit("/", 1)[-1]
         if (base in _FILE_NAMES or os.path.splitext(base)[1].lower() in _FILE_EXT
