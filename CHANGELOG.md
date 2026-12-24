@@ -5,6 +5,14 @@ Notable changes. Bug detail (symptom, diagnosis, fix) lives in
 
 ## Unreleased
 
+### Security
+- A scan followed a symlinked file to its target, anywhere on the machine, and
+  put what it found (first lines, docstrings, signatures, config key names) in
+  the map sent to the model. A link to the project's own `.env` did the same.
+  Linked files are now listed by name and never read, and a map stored by an
+  older version is cleaned when it is loaded. Run `--push` again for any map you
+  pushed to a hosted instance.
+
 ### Fixed
 - `--check` printed `OK` and exited 0 when the test run timed out or could not
   start. It now fails. When no tests ran it says `OK (unproven)`.

@@ -240,9 +240,24 @@ def load_index(root, cache_dir):
     if not p.exists():
         return None
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        idx = json.loads(p.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return None
+    _forget_links(root, idx)
+    return idx
+
+
+def _forget_links(root, index):
+    """An older version read through symlinks and stored what it found. The
+    hosted server uses a stored map without rescanning, so drop that on load.
+    A pushed map's files are not here to be checked."""
+    files = index.get("files")
+    if index.get("remote") or not isinstance(files, dict):
+        return
+    root = pathlib.Path(root).resolve()
+    for rel, entry in files.items():
+        if (root / rel).is_symlink():
+            files[rel] = {k: entry[k] for k in ("size", "mtime") if k in entry}
 
 
 def current_index(root, cache_dir):
@@ -286,13 +301,17 @@ def scan(root, cache_dir, force=False, max_files=None):
                 continue
             full = pathlib.Path(dirpath) / name
             try:
-                st = full.stat()
+                full.stat()                     # a broken link is not a file
+                st = full.lstat()
             except OSError:
                 continue
             rel = str(full.relative_to(root))
 
             prev = old.get(rel)
-            if prev and prev.get("size") == st.st_size and prev.get("mtime") == int(st.st_mtime):
+            if full.is_symlink():
+                # never read: the target can be any file on this machine
+                files[rel] = {"size": st.st_size, "mtime": int(st.st_mtime)}
+            elif prev and prev.get("size") == st.st_size and prev.get("mtime") == int(st.st_mtime):
                 files[rel] = prev
                 reused += 1
             else:
