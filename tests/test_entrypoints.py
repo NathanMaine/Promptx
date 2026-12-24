@@ -239,7 +239,10 @@ class Symlinks(unittest.TestCase):
     def poisoned_index(self):
         """What the previous version stored: the target's text under the link."""
         idx = promptx_index.scan(self.proj, self.cache)
-        for name in self.links:
+        idx.pop("format", None)                       # it wrote no format number
+        for name, target in self.links.items():
+            if not (self.proj / name).is_symlink():
+                (self.proj / name).symlink_to(target)
             st = (self.proj / name).stat()
             idx["files"][name] = {"size": st.st_size, "mtime": int(st.st_mtime),
                                   "imports": [], "defs": [], "doc": "KEY-IN-A-NOTE"}
@@ -267,6 +270,52 @@ class Symlinks(unittest.TestCase):
             self.assertNothingLeaked(server.deep_context(str(self.proj)))
             for mode in ("summary", "full"):
                 self.assertNothingLeaked(server.project_map(str(self.proj), mode)["text"])
+
+    def test_an_old_map_is_cleaned_even_when_the_link_is_gone(self):
+        """A branch switch, a removed folder: the disk no longer shows the link."""
+        for change in ("link deleted", "folder removed"):
+            with self.subTest(change):
+                self.poisoned_index()
+                if change == "link deleted":
+                    for name in self.links:
+                        (self.proj / name).unlink()
+                else:
+                    for child in self.proj.iterdir():
+                        child.unlink()
+                    self.proj.rmdir()
+                with mock.patch.object(server, "INDEX_DIR", self.cache):
+                    self.assertNothingLeaked(server.deep_context(str(self.proj)) or "")
+
+    def test_a_rescan_restores_what_cleaning_an_old_map_dropped(self):
+        self.poisoned_index()
+        idx = promptx_index.scan(self.proj, self.cache)
+        self.assertIn("real_function", promptx_index.render(idx))
+        self.assertIn("real_function",
+                      promptx_index.render(promptx_index.load_index(self.proj, self.cache)))
+
+    def test_a_link_to_nothing_is_listed_like_any_other(self):
+        """Listing only links whose target exists would tell which files exist."""
+        (self.proj / "gone.txt").symlink_to(self.tmp / "no-such-file")
+        self.assertIn("gone.txt", promptx_index.scan(self.proj, self.cache)["files"])
+
+    @unittest.skipIf(getattr(os, "geteuid", lambda: 0)() == 0, "needs file permissions")
+    def test_a_folder_that_became_unreadable_does_not_break_the_map(self):
+        locked = self.proj / "locked"
+        locked.mkdir()
+        (locked / "x.py").write_text("def x(): pass\n")
+        for stamp in (True, False):
+            with self.subTest(stamped=stamp):
+                locked.chmod(0o700)
+                idx = promptx_index.scan(self.proj, self.cache)
+                if not stamp:
+                    idx.pop("format", None)
+                    promptx_index.cache_path(self.proj, self.cache).write_text(json.dumps(idx))
+                locked.chmod(0)
+                try:
+                    self.assertIsNotNone(promptx_index.load_index(self.proj, self.cache))
+                    promptx_index.scan(self.proj, self.cache)
+                finally:
+                    locked.chmod(0o700)
 
 
 class Exec(unittest.TestCase):

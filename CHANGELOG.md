@@ -9,9 +9,10 @@ Notable changes. Bug detail (symptom, diagnosis, fix) lives in
 - A scan followed a symlinked file to its target, anywhere on the machine, and
   put what it found (first lines, docstrings, signatures, config key names) in
   the map sent to the model. A link to the project's own `.env` did the same.
-  Linked files are now listed by name and never read, and a map stored by an
-  older version is cleaned when it is loaded. Run `--push` again for any map you
-  pushed to a hosted instance.
+  Linked files are now listed by name and never read. A map stored by an older
+  version shows file names only until it is scanned again: `--scan`, or Rescan
+  in the hosted page. A map pushed to a hosted instance is not cleaned: run
+  `--push` again.
 
 ### Fixed
 - `--check` printed `OK` and exited 0 when the test run timed out or could not
