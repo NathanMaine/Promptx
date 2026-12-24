@@ -1,4 +1,4 @@
-"""The FILES: list: what --check requires when a work order states it outright.
+"""The FILES: and LEAVE UNCHANGED: lists: what --check requires and excuses.
 
 Run:  python3 -m unittest discover -s tests -v
 Stdlib only, no network. A list that cannot be read in full must be ignored,
@@ -28,9 +28,10 @@ CUT = ("\n\n**WARNING: this work order was CUT OFF at the token limit "
        "and is incomplete.**")
 
 
-def order(files, do_not="Do NOT touch `keep.py`."):
-    return ("1. Edit `app.py`.\n\nFILES:\n" + files + "\n\n## VERIFICATION\n"
-            "Run `git diff --stat`.\n\n" + do_not)
+def order(files, keep="- keep.py", do_not="Do NOT touch `keep.py`."):
+    kept = "" if keep is None else "LEAVE UNCHANGED:\n" + keep + "\n\n"
+    return ("1. Edit `app.py`.\n\nFILES:\n" + files + "\n\n" + kept +
+            "## VERIFICATION\nRun `git diff --stat`.\n\n" + do_not)
 
 
 class Verdict(CheckCase):
@@ -54,39 +55,50 @@ class Verdict(CheckCase):
     def test_breaking_do_not_fails(self):
         code, out = self.run_check(order("- app.py"), ["app.py", "keep.py"])
         self.assertEqual(code, 1, out)
-        self.assertIn("! keep.py", out)
+        self.assertIn("! keep.py   <- on the LEAVE UNCHANGED list", out)
 
     def test_skipping_a_listed_file_fails(self):
         code, out = self.run_check(order("- app.py\n- src/new.py"), ["app.py"])
         self.assertEqual(code, 1, out)
         self.assertIn("[UNTOUCHED] src/new.py", out)
 
-    def test_a_file_the_list_forgot_is_still_required(self):
+    def test_a_file_on_neither_list_is_still_required(self):
         spec = order("- app.py").replace("Run `git diff --stat`.",
                                          "Add a NEW test `tests/test_bug.py`.")
         code, out = self.run_check(spec, ["app.py"])
         self.assertEqual(code, 1, out)
-        self.assertIn('[UNTOUCHED] tests/test_bug.py   <- not in the FILES list, '
-                      'but named outside "Do NOT"', out)
+        self.assertIn("[UNTOUCHED] tests/test_bug.py   <- on neither list, "
+                      "but named in the order", out)
+
+    def test_wording_under_do_not_never_excuses_a_file(self):
+        """Each of these asks for src/k.py, and reading the English dropped it."""
+        for line in ("**Do NOT edit `keep.py`.** Add the regression test in `src/k.py`.",
+                     "Do NOT edit `keep.py` because the fix belongs in `src/k.py`.",
+                     "Do NOT edit `keep.py` -- put the change in `src/k.py`.",
+                     "Do NOT rewrite `src/k.py` (append a new section).",
+                     "Do NOT touch `src/k.py`."):
+            for keep in (None, "- keep.py"):
+                with self.subTest(line=line, keep=keep):
+                    I.snapshot(self.proj, self.cache, with_tests=False,
+                               spec=order("- app.py", keep, line))
+                    self.write("app.py", f"# {line} {keep}\n")
+                    code, out = self.cli("-c", str(self.proj), "--check", "--no-tests")
+                    self.assertEqual(code, 1, out)
+                    self.assertIn("[UNTOUCHED] src/k.py", out)
 
     def test_none_does_not_excuse_a_file_the_steps_create(self):
-        code, out = self.run_check("1. Create `src/new.py`.\n\nFILES: none", [])
+        code, out = self.run_check("1. Create `src/new.py`.\n\nFILES: none\n\n"
+                                   "LEAVE UNCHANGED: none", [])
         self.assertEqual(code, 1, out)
         self.assertIn("[UNTOUCHED] src/new.py", out)
 
-    def test_a_listed_file_is_required_even_under_do_not(self):
+    def test_a_listed_file_is_required_even_if_also_left_unchanged(self):
         code, out = self.run_check(order("- app.py\n- keep.py"), ["app.py"])
         self.assertEqual(code, 1, out)
         self.assertIn("[UNTOUCHED] keep.py", out)
 
-    def test_a_file_that_is_only_read_counts_as_on_main(self):
-        """The accepted cost: nothing outside "Do NOT" is ever excused."""
-        code, out = self.run_check("1. Read `keep.py` and report.\n\nFILES: none", [])
-        self.assertEqual(code, 1, out)
-        self.assertIn("[UNTOUCHED] keep.py", out)
-
-    def test_none_with_no_change_passes_and_claims_nothing(self):
-        spec = "Report the Python version.\n\nFILES: none\n\nDo NOT edit `app.py`."
+    def test_a_file_that_is_only_read_is_excused_when_listed(self):
+        spec = "1. Read `keep.py` and report.\n\nFILES: none\n\nLEAVE UNCHANGED:\n- keep.py"
         code, out = self.run_check(spec, [])
         self.assertEqual(code, 0, out)
         self.assertIn("lists no files", out.splitlines()[-1])
@@ -104,23 +116,55 @@ class Verdict(CheckCase):
         self.assertIn("[UNTOUCHED] keep.py", out)
         self.assertIn("no readable FILES list", out)
 
-    def test_a_cut_off_order_is_not_trusted_for_its_list(self):
+    def test_leave_unchanged_without_a_files_list_excuses_nothing(self):
+        spec = "1. Edit `app.py`.\n\nLEAVE UNCHANGED:\n- `keep.py`"
+        code, out = self.run_check(spec, ["app.py"])
+        self.assertEqual(code, 1, out)
+        self.assertIn("[UNTOUCHED] keep.py", out)
+
+    def test_a_missing_or_unreadable_leave_unchanged_list_excuses_nothing(self):
+        for keep in (None, "- keep.py (except the header)", "- the tests",
+                     "- keep.py\nBut do update these:\n- src/k.py"):
+            with self.subTest(keep=keep):
+                I.snapshot(self.proj, self.cache, with_tests=False,
+                           spec=order("- app.py", keep))
+                self.write("app.py", f"# {keep!r}\n")
+                code, out = self.cli("-c", str(self.proj), "--check", "--no-tests")
+                self.assertEqual(code, 1, out)
+                self.assertIn("[UNTOUCHED] keep.py", out)
+                self.assertIn("no readable LEAVE UNCHANGED list", out)
+
+    def test_a_cut_off_order_is_not_trusted_for_its_lists(self):
         code, out = self.run_check(order("- app.py") + CUT, ["app.py"])
         self.assertEqual(code, 1, out)
         self.assertIn("[UNTOUCHED] keep.py", out)
 
-    def test_a_forbidden_dot_folder_file_is_still_watched(self):
-        self.write(".github/ci.yml", "on: push\n")
-        spec = order("- app.py", "Do NOT edit `.github/ci.yml`.")
+    def test_an_unchanged_file_is_watched_wherever_it_is(self):
+        """Dot-folders and dot-files are only watched when the order names them."""
+        for rel in (".github/ci.yml", ".env"):
+            with self.subTest(rel=rel):
+                self.write(rel, "a\n")
+                spec = order("- app.py", "- " + rel, "")
+                I.snapshot(self.proj, self.cache, spec=spec, with_tests=False)
+                self.write("app.py", f"# {rel}\n")
+                code, out = self.cli("-c", str(self.proj), "--check", "--no-tests")
+                self.assertEqual(code, 0, out)
+                self.write(rel, "changed\n")
+                code, out = self.cli("-c", str(self.proj), "--check", "--no-tests")
+                self.assertEqual(code, 1, out)
+                self.assertIn("! " + rel, out)
+
+    def test_a_file_that_must_not_be_created(self):
+        spec = order("- app.py", "- requirements.txt", "Do NOT create `requirements.txt`.")
         code, out = self.run_check(spec, ["app.py"])
         self.assertEqual(code, 0, out)
-        code, out = self.run_check(spec, ["app.py", ".github/ci.yml"])
+        code, out = self.run_check(spec, ["app.py", "requirements.txt"])
         self.assertEqual(code, 1, out)
-        self.assertIn("! .github/ci.yml", out)
+        self.assertIn("! requirements.txt", out)
 
     def test_a_listed_dot_file_is_watched(self):
         self.write(".gitignore", "a\n")
-        code, out = self.run_check(order("- .gitignore", ""), [".gitignore"])
+        code, out = self.run_check(order("- .gitignore", None, ""), [".gitignore"])
         self.assertIn("[changed]   .gitignore", out)
 
     def test_snap_and_check_from_the_command_line(self):
@@ -131,7 +175,8 @@ class Verdict(CheckCase):
         self.write("app.py", "x = 2\n")
         code, out = self.cli("-c", str(self.proj), "--check", "--no-tests")
         self.assertEqual(code, 0, out)
-        self.assertIn('(the FILES list, plus files named outside "Do NOT")', out)
+        self.assertIn("(the FILES list, plus files named that are not on "
+                      "LEAVE UNCHANGED)", out)
 
 
 class Parser(unittest.TestCase):
@@ -175,6 +220,8 @@ class Parser(unittest.TestCase):
                      "\n</steps>\n\n<verification>\nrun it\n</verification>",
                      "\n\nSTOP RULES\nWARNING: x", "\n\n---\n\n## VERIFICATION",
                      "\n\n## Verification (paste output)", "\nDO NOT:\n- touch `z.py`",
+                     "\n\nLEAVE UNCHANGED:\n- z.py", "\n\n## LEAVE UNCHANGED\n- `z.py`",
+                     "\n**LEAVE UNCHANGED:** none", "\nLEAVE UNCHANGED: `z.py`",
                      I.lint_block(["`z.py` is odd"])):
             with self.subTest(tail=tail):
                 self.assertEqual(self.read("FILES:\n- a.py" + tail), ["a.py"])
@@ -297,97 +344,49 @@ class Parser(unittest.TestCase):
         self.assertUnread("### Stage 1: page\nFILES:\n- a.html\n\n### Stage 2: style")
 
 
-class Prohibitions(unittest.TestCase):
-    """What counts as "under Do NOT". Anything unsure stays required, as on main."""
+class LeaveUnchanged(unittest.TestCase):
+    def read(self, text, **kw):
+        return I.unchanged_list(text, **kw)
 
-    def left(self, text):
-        return I.spec_paths(I.outside_do_not(text))
+    def test_the_shapes_a_model_writes(self):
+        for body in ("- a.py\n- src/b.py", "- `a.py`\n- `src/b.py`", "1. a.py\n2. src/b.py",
+                     "* **`a.py`**\n* ./src/b.py"):
+            with self.subTest(body=body):
+                self.assertEqual(self.read("LEAVE UNCHANGED:\n" + body), ["a.py", "src/b.py"])
+        self.assertEqual(self.read("LEAVE UNCHANGED: `a.py`, `src/b.py`"), ["a.py", "src/b.py"])
+        for none in ("LEAVE UNCHANGED: none", "## LEAVE UNCHANGED\n- none"):
+            with self.subTest(none=none):
+                self.assertEqual(self.read(none), [])
 
-    def test_sections_and_sentences_that_prohibit(self):
-        for text in ("Do NOT touch `k.py`.",
-                     "Do not edit `k.py` to make the tests pass.",
-                     "- **Do NOT** rewrite `k.py`",
-                     "1. Fix it. Don't change `k.py`.",
-                     "## Do NOT\n- Modify `k.py`.",
-                     "Do NOT:\n\n- edit `k.py`\n\n- touch `pkg/k.py`",
-                     "**Do NOT:**\n1. touch `k.py`\n2. touch `pkg/k.py`",
-                     "## Do NOT\nRewrite `k.py`."):
+    def test_it_sits_between_the_files_list_and_the_verification(self):
+        self.assertEqual(self.read(order("- app.py", "- keep.py\n- z.py")), ["keep.py", "z.py"])
+        self.assertEqual(self.read("LEAVE UNCHANGED:\n- z.py\n\nFILES:\n- app.py"), ["z.py"])
+
+    def test_anything_short_of_a_whole_file_discards_the_list(self):
+        """A note or a suffix means the ban is partial, so the file is not excused."""
+        for body in ("- a.py (tests only)", "- a.py (new)", "- a.py: modified",
+                     "- a.py - delete", "- a.py::test_old", "- `a.py::test_old`",
+                     "- a.py:12", "- `a.py:12`", "- tests/", "- src/*.py", "- the tests",
+                     "- a.py and b.py", "- a.py\n  - except the header",
+                     "- a.py\nExcept:\n- b.py", "- a.py\n\n### Update\n- b.py"):
+            with self.subTest(body=body):
+                self.assertIsNone(self.read("LEAVE UNCHANGED:\n" + body))
+
+    def test_what_is_not_the_list(self):
+        for text in ("", "Do NOT touch `a.py`.", "Leave unchanged:\n- a.py",
+                     "LEAVE UNCHANGED except:\n- a.py", "LEAVE UNCHANGED: none\n- a.py",
+                     "LEAVE UNCHANGED:\n- a.py\n\nLEAVE UNCHANGED:\n- b.py",
+                     "### Stage 1\nLEAVE UNCHANGED:\n- a.py",
+                     "LEAVE UNCHANGED:\n- a.py" + CUT):
             with self.subTest(text=text):
-                self.assertEqual(self.left(text), [])
+                self.assertIsNone(self.read(text))
 
-    def test_wording_that_asks_for_work_is_not_excused(self):
-        for text in ("Do NOT forget to update `k.py`.",
-                     "Do not skip `k.py`.",
-                     "Do NOT leave `k.py` untested.",
-                     "Do NOT commit without updating `k.py`.",
-                     "Do NOT touch anything except `k.py`.",
-                     "Do NOT edit any file other than `k.py`.",
-                     "Do NOT only patch the caller, fix `k.py`.",
-                     "Do NOT:\n- forget `k.py`",
-                     "## Do NOT\n- Rename it. Update `k.py` too.",
-                     "Edit `k.py`, do not rename it."):
-            with self.subTest(text=text):
-                self.assertEqual(self.left(text), ["k.py"])
-
-    def test_only_one_plain_ban_is_excused(self):
-        """A second clause, an exception or another verb may be asking for work."""
-        for text in ("Do NOT patch the test, fix `k.py`.",
-                     "Do NOT edit `a.py` alone, update `k.py` too.",
-                     "Do NOT edit `a.py`, add the helper to `k.py`.",
-                     "Do NOT inline the helper (create `k.py` for it).",
-                     "Do NOT hardcode the value: define it in `k.py`.",
-                     "Do NOT edit `a.py` - put the change in `k.py`.",
-                     "Do NOT edit `a.py` \u2014 put the change in `k.py`.",
-                     "Do NOT edit `a.py` but do add `k.py`.",
-                     "Do NOT edit `a.py` and add `k.py`.",
-                     "## Do NOT\n- Patch the caller, fix `k.py`.",
-                     "Do NOT touch anything but `k.py`.",
-                     "Do NOT change files outside `k.py`.",
-                     "Do NOT touch files apart from `k.py`.",
-                     "Do NOT touch files aside from `k.py`.",
-                     "Do NOT add the helper anywhere else than `k.py`.",
-                     "Do NOT ever skip `k.py`.",
-                     "Do NOT ignore `k.py`.",
-                     "Do NOT overlook the new test `k.py`.",
-                     "Do NOT report success if `k.py` is missing.",
-                     "Do NOT finish while `k.py` is absent.",
-                     "Do NOT assume `k.py` already exists.",
-                     "Do NOT run `git add . && git commit`. Add the test in `k.py`.",
-                     "Do NOT use `a(); b()` here. Add the test in `k.py`.",
-                     "## Do NOT\n- `k.py` must be updated too."):
-            with self.subTest(text=text):
-                self.assertIn("k.py", self.left(text))
-
-    def test_common_prohibition_layouts(self):
-        for text in ("**Do NOT:** edit `k.py`.",
-                     "Do NOT modify:\n- `k.py`",
-                     "Do NOT touch:\n\n- `k.py`\n- `pkg/k.py`",
-                     "## Do NOT section\n- Edit `k.py`.",
-                     "## Don't\n- Edit `k.py`.",
-                     "5. Do NOT:\n   - edit `k.py`",
-                     "Do NOT edit `k.py`, `pkg/k.py`, or `z.py`.",
-                     "Do NOT touch `k.py` (generated).",
-                     "Do NOT edit the read-only `k.py`."):
-            with self.subTest(text=text):
-                self.assertEqual(self.left(text), [])
-
-    def test_long_lines_do_not_stall(self):
+    def test_oversized_lines_do_not_stall(self):
         start = time.perf_counter()
-        self.left("Do not" + " " * 40000 + "x")
-        self.left("#" + " " * 40000 + "x")
-        self.left("Do NOT edit `a.py`" + " " * 40000 + "`b.py`")
+        self.read("LEAVE UNCHANGED" + " " * 40000 + "x")
+        self.read("LEAVE UNCHANGED:\n- a" + " " * 40000 + "x")
+        self.read("FILES:\n- a.py\nLEAVE UNCHANGED" + " " * 40000 + "x")
         self.assertLess(time.perf_counter() - start, 1)
-
-    def test_the_section_ends_where_the_list_ends(self):
-        head = "## Do NOT\n- Modify `a.py`.\n"
-        for tail in ("\n## VERIFICATION\nRun `k.py`", "\nVERIFICATION:\n- run `k.py`",
-                     "\n1. Update `k.py`.", "Then update `k.py`.", "  - and add `k.py`",
-                     "\nFILES:\n- `k.py`"):
-            with self.subTest(tail=tail):
-                self.assertEqual(self.left(head + tail), ["k.py"])
-
-    def test_a_prohibition_keeps_the_rest_of_its_line(self):
-        self.assertEqual(self.left("Do NOT edit `a.py`; add the test in `k.py`."), ["k.py"])
 
 
 class Lint(unittest.TestCase):
@@ -397,14 +396,23 @@ class Lint(unittest.TestCase):
         index = {"files": {"app.py": {}, "b.py": {}}}
         self.assertEqual(I.lint_plan(text, index), [])
 
+    def test_leave_unchanged_entries_are_not_plan_steps(self):
+        index = {"files": {"app.py": {}}}
+        for body in ("- `secrets/local.yml`", "1. `secrets/local.yml`\n2. `app.py`"):
+            with self.subTest(body=body):
+                text = ("1. Edit `app.py`.\n\nLEAVE UNCHANGED:\n" + body +
+                        "\n\n## VERIFICATION\nVERBATIM")
+                self.assertEqual(I.lint_plan(text, index), [])
+
 
 class Prompts(unittest.TestCase):
-    def test_every_front_end_asks_for_the_list(self):
+    def test_every_front_end_asks_for_both_lists(self):
         for mod in (main, web, server):
             for name in ("SYSTEM", "SYSTEM_DEEP"):
                 with self.subTest(module=mod.__name__, prompt=name):
                     self.assertIn("headed exactly `FILES:`", getattr(mod, name))
                     self.assertIn("`FILES: none`", getattr(mod, name))
+                    self.assertIn("headed exactly `LEAVE UNCHANGED:`", getattr(mod, name))
 
     def test_the_requirements_shape_names_the_list_rule(self):
         o = S.normalize({"shape": "requirements"})
@@ -413,7 +421,7 @@ class Prompts(unittest.TestCase):
     def test_styles_that_cannot_carry_one_say_so(self):
         for shape in ("stages", "single", "four_gate"):
             with self.subTest(shape=shape):
-                self.assertIn("Do not write a FILES: section",
+                self.assertIn("Do not write a FILES: or LEAVE UNCHANGED: section",
                               S.system_prompt(server.SYSTEM, S.normalize({"shape": shape})))
         for shape in ("fix_writing", "image"):
             with self.subTest(shape=shape):

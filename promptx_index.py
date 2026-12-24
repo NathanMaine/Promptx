@@ -537,11 +537,15 @@ def spec_paths(text, known=(), root=None):
     return sorted(found)
 
 
-# The FILES: list a work order ends its steps with. A half-read list would excuse
-# work the order asked for, so anything unexpected discards the whole list and
-# every mentioned path counts again.
-_FILES_HEAD = re.compile(
-    r"(?:#{1,6} *)?(?:\*\*)? *FILES *(?:\*\*)? *(?::(?: *\*\*)?(?P<rest>.*))?")
+# The two lists a work order ends its steps with: FILES: (what must change) and
+# LEAVE UNCHANGED: (what is named but must not). A half-read list could excuse
+# work the order asked for, so anything unexpected discards the whole list.
+def _list_head(name):
+    return re.compile(rf"(?:#{{1,6}} *)?(?:\*\*)? *{name} *(?:\*\*)? *(?::(?: *\*\*)?(?P<rest>.*))?")
+
+
+_FILES_HEAD = _list_head("FILES")
+_KEEP_HEAD = _list_head("LEAVE UNCHANGED")
 # What may follow the last entry: the next section, by name. Any other heading or
 # label could be a second half of the list.
 _FILES_END = re.compile(
@@ -560,14 +564,22 @@ _ENTRY = re.compile(
     r"(?:\*\*)?(?:`(?P<tick>[^`]+)`|(?P<bare>[\w.@/\[\]-]+)"
     r"(?:::[\w\[\].:-]+|:\d+(?:[-:]\d+)?)?)(?:\*\*)?"
     rf"(?i: *\({_VERB}\)| *: *{_VERB}\.?| +- +{_VERB}\.?)?")
+# no note, ::test or :12: a ban on part of a file must not excuse the whole of it
+_PLAIN_ENTRY = re.compile(r"(?:\*\*)?(?:`(?P<tick>[^`:]+)`|(?P<bare>[\w.@/\[\]-]+))(?:\*\*)?")
 _NONE = re.compile(r"(?i)none\.?(?: *\((?:read-only(?: audit)?|report only|audit only"
                    r"|no (?:file )?changes?)\))?\.?")
 _MAX_LIST_LINE = 1000       # longer is not a path list, and is slow to match
-# a list written with numbers is not a list of steps
-_FILES_BLOCK = re.compile(
-    r"(?m)^[#* ]*FILES[*: ]*\n(?:[ \t]*\n)*"
-    r"(?:[ \t]*(?:[-*+]|\d{1,2}[.)]) +[`*]*[\w.@/\[\]-]+[`*]*[ \t]*(?:\n|$))+")
 
+
+def _list_block(names):
+    return re.compile(
+        rf"(?m)^[#* ]*(?:{names})[*: ]*\n(?:[ \t]*\n)*"
+        r"(?:[ \t]*(?:[-*+]|\d{1,2}[.)]) +[`*]*[\w.@/\[\]-]+[`*]*[ \t]*(?:\n|$))+")
+
+
+# a list written with numbers is not a list of steps
+_FILES_BLOCK = _list_block("FILES|LEAVE UNCHANGED")
+_KEEP_BLOCK = _list_block("LEAVE UNCHANGED")    # not files the plan has to have
 
 _VERIFY_HEAD = re.compile(
     r"(?:#{1,6} *)?(?:\*\*)?(?:VERIFICATION|Verification)(?:\*\*)?:?(?:\*\*)?")
@@ -584,9 +596,9 @@ def _paths_follow(lines, known, root):
     return False
 
 
-def _listed_path(item, known, root):
+def _listed_path(item, known, root, entry=_ENTRY):
     """The one path a list entry states, or None if it is not plainly one."""
-    m = _ENTRY.fullmatch(item)
+    m = entry.fullmatch(item)
     if not m:
         return None
     tok = (m.group("tick") or m.group("bare")).strip()
@@ -616,6 +628,15 @@ def _listed_path(item, known, root):
 def files_list(text, known=(), root=None):
     """The files a work order says must change: [] for "none", or None when it
     has no list that can be read in full."""
+    return _read_list(text, _FILES_HEAD, _KEEP_HEAD, _ENTRY, known, root)
+
+
+def unchanged_list(text, known=(), root=None):
+    """The files a work order says must be left alone, read the same way."""
+    return _read_list(text, _KEEP_HEAD, _FILES_HEAD, _PLAIN_ENTRY, known, root)
+
+
+def _read_list(text, heading, other, entry, known, root):
     if not text or "was CUT OFF at the token limit" in text:
         return None
     lines = text.split(_LINT_TITLE)[0].splitlines()
@@ -623,7 +644,7 @@ def files_list(text, known=(), root=None):
     if any(re.match(r"(?i)\W{0,8}stage +\d", line) for line in lines):
         return None
     heads = [(i, m) for i, line in enumerate(lines)
-             if len(line) <= _MAX_LIST_LINE and (m := _FILES_HEAD.fullmatch(line.strip()))]
+             if len(line) <= _MAX_LIST_LINE and (m := heading.fullmatch(line.strip()))]
     if len(heads) != 1:
         return None
     start, head = heads[0]
@@ -641,6 +662,8 @@ def files_list(text, known=(), root=None):
             return None
         if not line.strip() or _RULER.fullmatch(line.strip()):
             continue
+        if other.fullmatch(line.strip()):
+            break
         if _FILES_END.fullmatch(line.strip()):
             if (not _VERIFY_HEAD.fullmatch(line.strip())
                     and _paths_follow(lines[at + 1:], known, root)):
@@ -656,79 +679,10 @@ def files_list(text, known=(), root=None):
         items.append(b.group(3))
     if len(items) == 1 and _NONE.fullmatch(items[0]):
         return []
-    paths = [_listed_path(i, known, root) for i in items]
+    paths = [_listed_path(i, known, root, entry) for i in items]
     if not paths or None in paths or any(_NONE.fullmatch(p) for p in paths):
         return None
     return sorted(set(paths))
-
-
-# "Under Do NOT", for excusing a file the FILES list left off. An allowlist: only
-# one plain ban is excused, and anything else stays required.
-_DONT_HEAD = re.compile(
-    r"(?:#{1,6} *)?(?:\d{1,2}\. *)?(?:\*\*)? *(?:Do NOT|DO NOT|Do not|Don't)"
-    r"(?: +(?:touch|edit|modify|change|delete|section))?[ *:]*")
-_DONT = re.compile(r"(?i)(?:\*\*)?(?:do not|don't)\b[*:]* +")
-_BAN = re.compile(
-    r"(?i)\x01$|(?:touch|edit|modify|change|delete|create|add|rename|remove|rewrite"
-    r"|refactor|move|run|update|overwrite|replace|patch|introduce)\b")
-_EXCEPTION = re.compile(
-    r"(?i)\b(?:except|unless|without|until|before|besides|other than|instead)\b"
-    r"|(?<![-\w])only\b")
-# a second clause could be the request
-_SECOND_CLAUSE = re.compile(
-    "(?i)[,;:(\u2013\u2014]| - "
-    r"|\b(?:and|then|but|anything|anywhere|else|apart|aside|outside|beyond|rather|if"
-    r"|when|while)\b")
-_SPAN = re.compile(r"\x00(\d+)\x00")            # a backticked span, set aside
-_SENTENCE = re.compile(r"(?<=[.;!?])\s+")
-
-
-def _plain_ban(clause):
-    """Is this the body of one prohibition with nothing else in it?"""
-    plain = _SPAN.sub("\x01", clause).strip(" .;!?*")
-    if _EXCEPTION.search(plain):
-        return False
-    plain = re.sub(r" *\([^()\x01]*\)$", "", plain)                     # "(generated)"
-    plain = re.sub(r"\x01(?:(?: *,)?(?: +(?:or|and|nor))? *\x01)+", "\x01", plain)  # a, or b
-    return bool(_BAN.match(plain)) and not _SECOND_CLAUSE.search(plain)
-
-
-def outside_do_not(text):
-    """The work order without its prohibitions."""
-    out = []
-    section = None      # "" just under a Do NOT heading, then its bullet shape
-    for line in text.splitlines():
-        if len(line) > _MAX_LIST_LINE:          # kept, so whatever it names counts
-            section = None
-            out.append(line)
-            continue
-        s = line.strip()
-        if _DONT_HEAD.fullmatch(s):
-            section = ""
-            continue
-        b = _BULLET.fullmatch(line)
-        item = False    # is this line an entry of a Do NOT section?
-        if section is not None and s:
-            shape = b and (b[1], "1" if b[2][0].isdigit() else b[2])
-            if shape and section in ("", shape):
-                section, item = shape, True
-            else:       # the section is over, unless it is one line of prose
-                item = section == "" and not s.startswith("#")
-                section = None
-        spans = []
-
-        def aside(m):
-            spans.append(m[0])
-            return f"\x00{len(spans) - 1}\x00"
-
-        kept = []       # split only outside backticks, or a span would be cut in two
-        for i, sentence in enumerate(_SENTENCE.split(re.sub(r"`[^`]*`", aside, b[3] if b else s))):
-            m = _DONT.match(sentence)
-            banned = sentence[m.end():] if m else sentence if item and i == 0 else None
-            if banned is None or not _plain_ban(banned):
-                kept.append(sentence)
-        out.append(_SPAN.sub(lambda m: spans[int(m[1])], " ".join(kept)))
-    return "\n".join(out)
 
 
 def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
@@ -742,17 +696,17 @@ def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
     known = (idx.get("files") or {}).keys()
     mentioned = spec_paths(spec, known, root=root)
     listed = files_list(spec, known, root=root)
-    # what must change. The list alone never excuses a file: it must also be
-    # named nowhere but under "Do NOT", so a short list cannot drop asked work
-    off_list = []
+    keep = unchanged_list(spec, known, root=root)
+    # A mentioned file is excused only when the order itself lists it as one to
+    # leave unchanged and not as one to change. A file on neither list counts.
+    excused, off_list = [], []
     if listed is None:
         named = mentioned
     else:
-        asked = spec_paths(outside_do_not(spec), known, root=root)
-        off_list = sorted(set(asked) - set(listed))
-        named = sorted(set(listed) | set(asked))
-    others = sorted(set(mentioned) - set(named))
-    watched = sorted(set(named) | set(others))            # a forbidden edit must show
+        excused = sorted(set(keep or []) - set(listed))
+        off_list = sorted(set(mentioned) - set(listed) - set(excused))
+        named = sorted(set(listed) | set(off_list))
+    watched = sorted(set(named) | set(excused))           # a forbidden edit must show
     files = _walk_state(root, also=watched)
     tests = run_tests(root, cmd) if (with_tests and cmd) else None
     if tests:
@@ -768,7 +722,8 @@ def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
         "spec": spec,
         "spec_files": named,
         "listed": listed is not None,
-        "mentioned": others,
+        "kept": keep is not None,
+        "excused": excused,
         "off_list": off_list,
         "tests": tests,
     }
@@ -818,7 +773,7 @@ def compare(root, cache_dir, with_tests=True):
 
     idx = load_index(root, cache_dir) or {}
     after_files = _walk_state(root, also=(before.get("spec_files") or [])
-                              + (before.get("mentioned") or []))
+                              + (before.get("excused") or []))
     modified, added, deleted = _changed(before["files"], after_files)
     touched = set(modified) | set(added) | set(deleted)
 
@@ -838,7 +793,9 @@ def compare(root, cache_dir, with_tests=True):
         "had_spec": bool(before.get("spec")),
         "modified": modified, "added": added, "deleted": deleted,
         "listed": bool(before.get("listed")),
-        "not_required": [p for p in before.get("mentioned") or [] if p not in touched],
+        "kept": bool(before.get("kept")),
+        "excused": before.get("excused") or [],
+        "not_required": [p for p in before.get("excused") or [] if p not in touched],
         "off_list": before.get("off_list") or [],
         "spec_named": sorted(named),
         "spec_done": done,
@@ -890,14 +847,20 @@ def format_report(rep):
     L.append("")
 
     if rep["had_spec"]:
-        source = ('the FILES list, plus files named outside "Do NOT"' if rep.get("listed")
-                  else "no readable FILES list, so every file mentioned counts")
+        if not rep.get("listed"):
+            source = "no readable FILES list, so every file mentioned counts"
+        elif not rep.get("kept"):
+            source = ("the FILES list, plus every file named: "
+                      "no readable LEAVE UNCHANGED list")
+        else:
+            source = "the FILES list, plus files named that are not on LEAVE UNCHANGED"
         L.append(f"SPEC NAMED {len(rep['spec_named'])} PATH(S)  ({source})")
         for p in rep["spec_done"]:
             L.append(f"  [changed]   {p}")
         for p in rep["spec_untouched"]:
-            why = ('not in the FILES list, but named outside "Do NOT"'
-                   if p in (rep.get("off_list") or ()) else "named in the spec, never changed")
+            why = ("on neither list, but named in the order"
+                   if rep.get("kept") and p in (rep.get("off_list") or ())
+                   else "named in the spec, never changed")
             L.append(f"  [UNTOUCHED] {p}   <- {why}")
         if not rep["spec_named"]:
             L.append("  (the FILES list says none)" if rep.get("listed")
@@ -905,7 +868,7 @@ def format_report(rep):
         L.append("")
         if rep.get("not_required"):
             L.append(f"NOT REQUIRED ({len(rep['not_required'])}) "
-                     f"- named only under \"Do NOT\" and not in the FILES list")
+                     f"- on the LEAVE UNCHANGED list and not on FILES")
             for p in rep["not_required"]:
                 L.append(f"  ? {p}")
             L.append("")
@@ -927,9 +890,11 @@ def format_report(rep):
 
     if rep["had_spec"] and rep["unspecified"]:
         L.append(f"UNSPECIFIED ({len(rep['unspecified'])}) "
-                 f"- changed but never named in the spec")
+                 f"- changed but not asked for")
         for p in rep["unspecified"]:
-            L.append(f"  ! {p}")
+            why = ("   <- on the LEAVE UNCHANGED list"
+                   if p in (rep.get("excused") or ()) else "")
+            L.append(f"  ! {p}{why}")
         L.append("")
 
     tb, ta = rep.get("tests_before"), rep.get("tests_after")
@@ -1125,13 +1090,15 @@ def lint_plan(text, index):
 
     # check 3: paths that neither exist nor are created by any step
     mentioned = set()
-    for m in re.finditer(r"`([^`\n]{2,120})`", text):
+    planned = _KEEP_BLOCK.sub("", text)
+    for m in re.finditer(r"`([^`\n]{2,120})`", planned):
         # A path mentioned only to say "leave it alone" is not a plan step.
         # Rule 5 makes every spec carry a Do-NOT section, so without this the
         # phantom check false-positives on nearly every work order that
         # forbids touching a gitignored or absent file.
-        line_start = text.rfind("\n", 0, m.start()) + 1
-        line = text[line_start:text.find("\n", m.start()) if text.find("\n", m.start()) != -1 else len(text)]
+        line_start = planned.rfind("\n", 0, m.start()) + 1
+        line_end = planned.find("\n", m.start())
+        line = planned[line_start:line_end if line_end != -1 else len(planned)]
         if re.search(r"\bdo\s+not\b|\bdon'?t\b|\bnever\b|\bavoid\b|\bleave\b", line, re.I):
             continue
         tok = m.group(1).strip()

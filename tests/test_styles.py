@@ -554,7 +554,7 @@ class ExpandWiring(unittest.TestCase):
         start = old.index('SYSTEM = """')
         exec(old[start:old.index("\ndef ", start)], ns)
         # After 0.9.0 the em dashes became plain punctuation (five swaps), rule 6
-        # gained a no-em-dash sentence, and rule 3b added the FILES: list.
+        # gained a no-em-dash sentence, and rule 3b added the two file lists.
         # Any other drift still fails.
         swaps = (
             ("over `python` \u2014 `python`", "over `python`; `python`"),
@@ -562,11 +562,14 @@ class ExpandWiring(unittest.TestCase):
             ("the work \u2014 it only proves", "the work; it only proves"),
             ("you chose>  \u2014 one line, so", "you chose>  (one line), so"),
             ("file first \u2014 naming it", "file first, naming it"),
-            ("import them.\n", "import them.\n3b. Immediately before the VERIFICATION section, add one section headed "
-             "exactly `FILES:` listing every file the agent must create, change or delete, "
-             "one full relative path per line as a `- path` bullet. Nothing else goes in "
-             "it: no descriptions, and no files that are only read, run or left alone. If no file changes, "
-             "write `FILES: none`.\n"),
+            ("import them.\n", "import them.\n3b. Immediately before the VERIFICATION section, add "
+             "two sections of bare paths. The first is headed exactly `FILES:` and lists every "
+             "file the agent must create, change or delete. The second is headed exactly "
+             "`LEAVE UNCHANGED:` and lists every other file your order names: files the agent "
+             "must not touch, and files it only reads or runs. One full relative path per line "
+             "as a `- path` bullet. Nothing else goes in either: no descriptions, no folders, "
+             "and no path in both. If a section has no files, write `FILES: none` or "
+             "`LEAVE UNCHANGED: none`.\n"),
             ("not padded.\n", "not padded. Never use the em dash character (U+2014); "
              "use a colon, comma, semicolon, period or parentheses instead.\n"),
         )

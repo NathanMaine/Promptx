@@ -38,14 +38,14 @@ NO_EM_DASH = ("Never use the em dash character (U+2014); use a colon, comma, sem
 SHAPES = {
     "work_order": {
         "label": "Work order",
-        "desc": "Order of operations, a FILES list, verification, Do NOT. For capable agents.",
+        "desc": "Order of operations, file lists, verification, Do NOT. For capable agents.",
         "block": "",
     },
     "stages": {
         "label": "Chained stages",
         "desc": "3 to 6 separate prompts, pasted one at a time. Each makes one file or edit.",
-        "block": """OUTPUT SHAPE: CHAINED STAGES. This replaces rule 3b (the FILES list), rule 4 (one VERIFICATION section) and rule 6 (the word limit).
-- Do not write a FILES: section. Each stage names its own file.
+        "block": """OUTPUT SHAPE: CHAINED STAGES. This replaces rule 3b (the two file lists), rule 4 (one VERIFICATION section) and rule 6 (the word limit).
+- Do not write a FILES: or LEAVE UNCHANGED: section. Each stage names its own file.
 - Split the work into 3 to 6 numbered stages. Each stage is a complete prompt that the user pastes on its own.
 - Each stage produces ONE file or ONE edit, and fits in a single reply.
 - Stage 1 starts from nothing. Every later stage starts with this line: "Current <file name>: [paste the full file from the previous stage here]".
@@ -61,7 +61,7 @@ SHAPES = {
         "label": "Single reply",
         "desc": "One self-contained prompt a chat model answers in one reply, no tools.",
         "block": """OUTPUT SHAPE: SINGLE REPLY. This replaces rules 2, 3, 3b and 4.
-- Do not write a FILES: section.
+- Do not write a FILES: or LEAVE UNCHANGED: section.
 - Write ONE self-contained prompt that a chat model can answer in a single reply, with no tools, no file system and no follow-up.
 - Ask for the complete result in one block. For code: one file, shown in full.
 - State the exact deliverable, the constraints, and the format of the answer.
@@ -97,7 +97,7 @@ GOAL: 3 to 6 sentences that restate exactly what the user asked for: who it is f
 KNOWN CONTEXT: the existing files and modules from the project map that this feature will likely touch, each with its full relative path and one line on why. If there is no project map, leave this section out entirely. Never list a file the map does not contain.
 OPEN QUESTIONS: 2 to 5 decisions the user must make at Gate 1 or Gate 2 (for example the success metric, limits, where data lives). Ask them. Do not answer them.
 Do NOT write gate documents, success metrics, endpoints, data designs, file plans, signatures or slices. Those are decided later, with the user.
-Do not write a FILES: section, except in the TRIVIAL case below.
+Do not write a FILES: or LEAVE UNCHANGED: section, except in the TRIVIAL case below.
 If the request is a trivial change (a rename, a copy edit, a one-line config change), write instead: first line exactly "TRIVIAL: no gates needed.", then a normal short work order following rules 1 to 5.
 Under 250 words.
 """,
@@ -252,7 +252,7 @@ FORMATS = {
     "markdown": {"label": "Markdown", "block": ""},
     "xml": {
         "label": "XML tags",
-        "block": """FORMAT: Structure the prompt with XML tags: <task>, <context>, <steps>, <constraints>, <verification>. Use only the tags that have content. Do not use markdown headings. A FILES: section, where one is required, goes as plain lines between </steps> and <verification>.
+        "block": """FORMAT: Structure the prompt with XML tags: <task>, <context>, <steps>, <constraints>, <verification>. Use only the tags that have content. Do not use markdown headings. The FILES: and LEAVE UNCHANGED: sections, where required, go as plain lines between </steps> and <verification>.
 """,
     },
     "plain": {
@@ -386,7 +386,7 @@ def wants_verification_block(o):
 # ---------------------------------------------------------------------------
 
 OUTPUT = {
-    "work_order": "One work order: the order of steps, a FILES list of what must change, a "
+    "work_order": "One work order: the order of steps, lists of what to change and what to leave, a "
                   "verification section that demands raw output, and a Do NOT list.",
     "stages": "3 to 6 separate prompts. Each one makes one file or one edit and ends with "
               "\"Stop after this stage\" and a \"Check:\" line. You paste them one at a time.",
