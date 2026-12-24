@@ -365,9 +365,14 @@ Excused files are printed as NOT REQUIRED and are watched, even in a dot-folder.
 
 A file the model left off both lists is still required if the order mentions it,
 and the report says so. The wording of the "Do NOT" section is never read to
-excuse anything. What `--check` cannot catch: a model that puts a file it needed
-changed on `LEAVE UNCHANGED:` and leaves it off `FILES:` excuses that file. Read
-the NOT REQUIRED list.
+excuse anything.
+
+**A file missing from `FILES:` can be excused.** Do not count on the model leaving
+it off both lists: in a test with a local model, 12 of 16 work orders put files
+on `LEAVE UNCHANGED:` that they named nowhere else, against the prompt's
+instruction. A model that lists everything it is not changing will also list a
+file it forgot to put on `FILES:`, and `--check` then passes an agent that skipped
+it. Read the NOT REQUIRED list.
 
 `FILES: none` with nothing required and no change is reported as `OK (unproven)`.
 It also switches off the rule that a recorded order followed by no change fails,

@@ -93,7 +93,7 @@ All "reproduced" items were run against the unchanged base commit.
 | ID | Sev | Status | Category | Location | Gap or failure mode | Proposed fix | Verification |
 |---|---|---|---|---|---|---|---|
 | F1 | P0 | COMPLETED (`tests/test_check.py`, 7 tests) | False success | `promptx_index.py:610`, `main.py:339`, `promptx_index.py:441` | `--check` prints `OK` and exits 0 when the test run timed out or could not start. `--snap` of a missing folder records 0 files and `--check` says `OK`. Non-UTF-8 test output can raise. Reproduced | One shared verdict function; unrun tests are stated; `--snap` rejects a missing folder; decode with replacement | `tests/test_check.py` |
-| F2 | P1 | BUILT on `feat/files-list`, not merged: never tried with a real model (see "F2: the two lists"). The run 1 rewrite failed three reviews and was reverted. The command, `app.py` and dot-path parts are fixed as F17 and F18 | Correctness | `promptx_index.py:419-438` | Files named under "Do NOT" count as required work: obeying gives `FAIL`, violating counts as done. Backticked commands containing `/` and names such as `json.loads` count as files. A known `app.py` matches inside `src/app.py`. `lstrip("./")` mangles dot-files. Reproduced, still present | Have every work order end with a fixed `FILES:` list and parse that (prompt contract change) | Must keep `RequiredFilesAreNotDropped` in `tests/test_check.py` passing |
+| F2 | P1 | BUILT on `feat/files-list`. Improves the verdict on a real model but still fails correct work (see "F2: the two lists"). The run 1 rewrite failed three reviews and was reverted. The command, `app.py` and dot-path parts are fixed as F17 and F18 | Correctness | `promptx_index.py:419-438` | Files named under "Do NOT" count as required work: obeying gives `FAIL`, violating counts as done. Backticked commands containing `/` and names such as `json.loads` count as files. A known `app.py` matches inside `src/app.py`. `lstrip("./")` mangles dot-files. Reproduced, still present | Have every work order end with a fixed `FILES:` list and parse that (prompt contract change) | Must keep `RequiredFilesAreNotDropped` in `tests/test_check.py` passing |
 | F3 | P1 | COMPLETED (`tests/test_entrypoints.py` ModelReplies) | Silent failure | `server.py:395-412`, `web.py:210-227`, `main.py:264-281` | `content: null`, `choices: null` or a non-JSON reply raises (hosted page: connection drops with no response). An empty reply is returned as success; with an indexed folder it becomes a work order holding only a verification block; `-x` would run it. Reproduced | Validate the reply at the boundary; empty is a named error | `tests/test_entrypoints.py` |
 | F4 | P1 | COMPLETED (`tests/test_entrypoints.py` ProjectTree) | Wrong context | `server.py:298`, `web.py:137`, `main.py:149` | A project under any folder named `build`, `dist`, `venv` or `target` is sent to the model as empty, because the skip list is matched against ancestors. CLI `-c` with a typo sends "(empty directory)". Reproduced | Match the skip list below the root only; CLI rejects a missing folder | `tests/test_entrypoints.py` |
 | F5 | P1 | COMPLETED (`tests/test_entrypoints.py` LocalPageBoundary) | Security boundary | `web.py:387-406` | The local page accepts any `Host` and any `Origin`. A web page open in the browser can POST to it and spend the API key; through DNS rebinding it could also read file names of any folder (`web.py` has no root restriction). Found by reading; the failing test confirms the missing check, not a browser exploit | Accept only loopback `Host`, and same-origin `Origin` when present | `tests/test_entrypoints.py` |
@@ -208,21 +208,49 @@ the first prompt wording told the model to list every other named file as
 unchanged, so one omission from `FILES:` would excuse the file. The wording was
 narrowed; that last change was checked by tests only.
 
+**Real-model test.** Eight requests, twice each, on a made-up 10-file project,
+with `qwen3.6-27b` (Q4_K_M) in Ollama on a laptop, through the real command line.
+Thinking was switched off by a proxy the harness added. The same requests were
+run through `main`.
+
+| Out of 16 work orders | `main` | branch |
+|---|---|---|
+| Correct work would fail `--check` | 16 | 8 |
+| A needed file is not demanded | 0 | 2 |
+| Both lists readable | no lists | 16 |
+
+- **The second list is over-filled.** 12 of 16 orders put files on `LEAVE
+  UNCHANGED:` that they named nowhere else. So one omission from `FILES:` can
+  excuse a file. No order in this run had a step that changed an excused file.
+  Sixteen runs cannot show that is rare.
+- **Branch failures:** four orders wrote `LEAVE UNCHANGED: none` although they
+  named files; four counted names such as `cart.total` or a bare `test_cart.py`
+  as files, which `main` does too (open decision 6).
+- **Both undemanded files** were one request, a version bump, where the order
+  said not to touch code. `main`'s orders said the same and demanded the file
+  only because they named it under "Do NOT".
+- **With default settings this model cannot be used, on `main` too:** both tries
+  timed out at the fixed 180 seconds. It wrote about 10 tokens a second, mostly
+  thinking, under a 2,400 token cap. With thinking off a request took 19 to 47
+  seconds. promptx has no setting for any of these.
+
+Limits: one model, one small project, two runs each.
+
 Open:
 
-- **Never tried with a real model,** so how often a model writes two readable
-  lists, and puts the right files on them, is unknown.
 - A model that lists a needed file under `LEAVE UNCHANGED:` and leaves it off
   `FILES:` excuses that file.
 - `FILES: none` turns off the "nothing changed" failure, so an agent that did
   nothing can pass as `OK (unproven)`. `main` failed that when the order named no
   file.
+- Local thinking models need a way to turn thinking off, or a longer timeout.
 - Safe fallbacks to tune against real output: a folder or a note on
   `LEAVE UNCHANGED:`, headings such as "Verification Steps", `FILES:` notes such
   as `(new test)`, names containing `+`, `$`, `#` or `~`. In each case nothing is
   excused.
 - A list split by a blank line, or numbered entries with notes, can raise a false
   plan lint. The verdict is not affected.
+- Other models and larger projects are untested.
 
 ## 5. Final health (after remediation)
 

@@ -21,7 +21,8 @@ Notable changes. Bug detail (symptom, diagnosis, fix) lives in
   edit `x`" passes and editing `x` fails. Such files are printed as NOT REQUIRED.
   Every other named file is required, as before, and so is every listed one. A
   missing, cut off or unreadable list excuses nothing. The stages, single reply
-  and 4-gate styles ask for no lists.
+  and 4-gate styles ask for no lists. A model may list every other file as
+  unchanged; a file it then forgets on `FILES:` is excused.
 
 ### Fixed
 - `--check` printed `OK` and exited 0 when the test run timed out or could not

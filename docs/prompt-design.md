@@ -80,7 +80,11 @@ to change. Asking the writer to state both lists is the part code can check.
 
 Two lists, not one, because a single list would excuse whatever the model forgot
 to put on it. A file is excused only when the model names it as one to leave and
-does not also name it as one to change. A forgotten file stays required.
+does not also name it as one to change.
+
+That protection is weaker than it looks. It assumes a forgotten file lands on
+neither list, and in a test with a local model the second list usually held every
+other file in the project, whatever the prompt said.
 
 ### 4. End with an explicit verification step
 

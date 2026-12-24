@@ -585,7 +585,8 @@ never consulted. Exit code 1 on any mismatch, so it composes:
 `promptx -c . --check && git commit -am "done"`.
 
 A file on the work order's `LEAVE UNCHANGED:` list, and not on its `FILES:`
-list, is not demanded, and editing it fails the check. See the
+list, is not demanded, and editing it fails the check. A file the model forgot to
+put on `FILES:` can end up there, so read the NOT REQUIRED list. See the
 [documentation](docs/documentation.md) for the exact rule.
 
 ---
