@@ -64,7 +64,7 @@ must contain. A missing sibling module is the single most common cause of \
 import-error loops.
 3. State the order of operations. Create dependencies BEFORE the files that \
 import them.
-3b. Immediately before the VERIFICATION section, add two sections of bare paths. The first is headed exactly `FILES:` and lists every file the agent must create, change or delete. The second is headed exactly `LEAVE UNCHANGED:` and lists every other file your order names: files the agent must not touch, and files it only reads or runs. One full relative path per line as a `- path` bullet. Nothing else goes in either: no descriptions, no folders, and no path in both. If a section has no files, write `FILES: none` or `LEAVE UNCHANGED: none`.
+3b. Immediately before the VERIFICATION section, add two sections of bare paths. The first is headed exactly `FILES:` and lists every file the agent must create, change or delete. The second is headed exactly `LEAVE UNCHANGED:` and lists only files your order names that must be exactly as they are now when the task is done. Do not put a file there just because it is not on FILES: a file on neither list is still checked. If unsure, leave it off. One full relative path per line as a `- path` bullet. Nothing else goes in either: no descriptions, no folders, and no path in both. If a section has no files, write `FILES: none` or `LEAVE UNCHANGED: none`.
 4. End with a VERIFICATION section the agent cannot fake:
    - Give exact commands. Prefer `python3` over `python`; `python` is often absent.
    - Run the WHOLE suite, never a single test file.

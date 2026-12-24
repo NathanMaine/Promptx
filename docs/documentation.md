@@ -352,10 +352,11 @@ anything.
 
 **Which files are required.** A work order ends its steps with two lists of
 paths. `FILES:` names every file to create, change or delete. `LEAVE UNCHANGED:`
-names every other file the order mentions: ones the agent must not touch, and
-ones it only reads or runs. A file is excused only when it is on the second list
-and not on the first. Changing an excused file is unspecified and fails. Excused
-files are printed as NOT REQUIRED and are watched, even in a dot-folder.
+names files the order mentions that must be exactly as they were when the task is
+done. The prompt tells the model to leave a file off when unsure, because a file
+on neither list is still required. A file is excused only when it is on the second
+list and not on the first. Changing an excused file is unspecified and fails.
+Excused files are printed as NOT REQUIRED and are watched, even in a dot-folder.
 
 A file the model left off both lists is still required if the order mentions it,
 and the report says so. The wording of the "Do NOT" section is never read to

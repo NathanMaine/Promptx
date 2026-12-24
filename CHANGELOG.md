@@ -7,7 +7,7 @@ Notable changes. Bug detail (symptom, diagnosis, fix) lives in
 
 ### Changed
 - Work orders now carry two lists: `FILES:` (files to create, change or delete,
-  or `none`) and `LEAVE UNCHANGED:` (other files the order names). `--check`
+  or `none`) and `LEAVE UNCHANGED:` (named files that must stay as they are). `--check`
   excuses a file that is on the second and not the first, so obeying "Do NOT
   edit `x`" passes and editing `x` fails. Such files are printed as NOT REQUIRED.
   Every other named file is required, as before, and so is every listed one. A

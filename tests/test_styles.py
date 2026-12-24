@@ -565,8 +565,10 @@ class ExpandWiring(unittest.TestCase):
             ("import them.\n", "import them.\n3b. Immediately before the VERIFICATION section, add "
              "two sections of bare paths. The first is headed exactly `FILES:` and lists every "
              "file the agent must create, change or delete. The second is headed exactly "
-             "`LEAVE UNCHANGED:` and lists every other file your order names: files the agent "
-             "must not touch, and files it only reads or runs. One full relative path per line "
+             "`LEAVE UNCHANGED:` and lists only files your order names that must be exactly "
+             "as they are now when the task is done. Do not put a file there just because it "
+             "is not on FILES: a file on neither list is still checked. If unsure, leave it "
+             "off. One full relative path per line "
              "as a `- path` bullet. Nothing else goes in either: no descriptions, no folders, "
              "and no path in both. If a section has no files, write `FILES: none` or "
              "`LEAVE UNCHANGED: none`.\n"),

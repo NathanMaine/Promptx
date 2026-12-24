@@ -93,7 +93,7 @@ All "reproduced" items were run against the unchanged base commit.
 | ID | Sev | Status | Category | Location | Gap or failure mode | Proposed fix | Verification |
 |---|---|---|---|---|---|---|---|
 | F1 | P0 | COMPLETED (`tests/test_check.py`, 7 tests) | False success | `promptx_index.py:610`, `main.py:339`, `promptx_index.py:441` | `--check` prints `OK` and exits 0 when the test run timed out or could not start. `--snap` of a missing folder records 0 files and `--check` says `OK`. Non-UTF-8 test output can raise. Reproduced | One shared verdict function; unrun tests are stated; `--snap` rejects a missing folder; decode with replacement | `tests/test_check.py` |
-| F2 | P1 | BLOCKED (Needs Human Review). `feat/files-list` is not fit to merge: it can still excuse asked work (see "F2: the FILES list"); the run 1 rewrite failed three reviews and was reverted. The command, `app.py` and dot-path parts are fixed as F17 and F18 | Correctness | `promptx_index.py:419-438` | Files named under "Do NOT" count as required work: obeying gives `FAIL`, violating counts as done. Backticked commands containing `/` and names such as `json.loads` count as files. A known `app.py` matches inside `src/app.py`. `lstrip("./")` mangles dot-files. Reproduced, still present | Have every work order end with a fixed `FILES:` list and parse that (prompt contract change) | Must keep `RequiredFilesAreNotDropped` in `tests/test_check.py` passing |
+| F2 | P1 | BUILT on `feat/files-list`, not merged: never tried with a real model (see "F2: the two lists"). The run 1 rewrite failed three reviews and was reverted. The command, `app.py` and dot-path parts are fixed as F17 and F18 | Correctness | `promptx_index.py:419-438` | Files named under "Do NOT" count as required work: obeying gives `FAIL`, violating counts as done. Backticked commands containing `/` and names such as `json.loads` count as files. A known `app.py` matches inside `src/app.py`. `lstrip("./")` mangles dot-files. Reproduced, still present | Have every work order end with a fixed `FILES:` list and parse that (prompt contract change) | Must keep `RequiredFilesAreNotDropped` in `tests/test_check.py` passing |
 | F3 | P1 | COMPLETED (`tests/test_entrypoints.py` ModelReplies) | Silent failure | `server.py:395-412`, `web.py:210-227`, `main.py:264-281` | `content: null`, `choices: null` or a non-JSON reply raises (hosted page: connection drops with no response). An empty reply is returned as success; with an indexed folder it becomes a work order holding only a verification block; `-x` would run it. Reproduced | Validate the reply at the boundary; empty is a named error | `tests/test_entrypoints.py` |
 | F4 | P1 | COMPLETED (`tests/test_entrypoints.py` ProjectTree) | Wrong context | `server.py:298`, `web.py:137`, `main.py:149` | A project under any folder named `build`, `dist`, `venv` or `target` is sent to the model as empty, because the skip list is matched against ancestors. CLI `-c` with a typo sends "(empty directory)". Reproduced | Match the skip list below the root only; CLI rejects a missing folder | `tests/test_entrypoints.py` |
 | F5 | P1 | COMPLETED (`tests/test_entrypoints.py` LocalPageBoundary) | Security boundary | `web.py:387-406` | The local page accepts any `Host` and any `Origin`. A web page open in the browser can POST to it and spend the API key; through DNS rebinding it could also read file names of any folder (`web.py` has no root restriction). Found by reading; the failing test confirms the missing check, not a browser exploit | Accept only loopback `Host`, and same-origin `Origin` when present | `tests/test_entrypoints.py` |
@@ -184,50 +184,45 @@ Commit `1773b54` says "build/ or env/"; only `build/` (and `dist/`, `venv/`,
 
 ### Deferred backlog
 
-F2 (blocked, below), F20 and F6 to F16 (except F7 and F11) in the table above.
+F2 (built, not merged, below), F20 and F6 to F16 (except F7 and F11) in the table above.
 
-### F2: the FILES list
+### F2: the two lists
 
-Built after both audit runs, on `feat/files-list`. Work orders carry a `FILES:`
-section. A file is excused only when it is off that list and named nowhere but
-under "Do NOT"; everything else is judged as on `main`. The table rows and the
-"Left as it is" notes above describe orders without a readable list. Open
-decisions 4 (read-only references) and 6 (names such as `json.loads`) are not
-settled by it.
+Built after both audit runs, on `feat/files-list`. Work orders carry `FILES:`
+(what must change) and `LEAVE UNCHANGED:` (named files that must not). A file is
+excused only when it is on the second and not the first; everything else is
+judged as on `main`. The table rows and the "Left as it is" notes above describe
+orders without readable lists. Open decision 6 (names such as `json.loads`) is
+not settled by it.
 
-The first version let the list replace every other mention. A separate reviewer
-audited it twice and found lists that were half read, and a model could also
-leave a file off; both let skipped work pass. The owner chose the two-condition
-rule instead. A third pass found that the first reader of "Do NOT" excused
-sentences that asked for work. It was narrowed to "a ban verb, then no second
-clause", and a fourth pass still found requests it excuses. Reproduced on
-`bbe22ca`, each drops `src/k.py`, which `main` requires:
+Two designs were built and rejected first. A `FILES:` list that replaced every
+other mention excused whatever the model left off. Excusing a file named only
+under "Do NOT" needed code to read the English, and four reviews found wording
+that dropped requested work, for example "Do NOT edit `keep.py` because the fix
+belongs in `src/k.py`". That reader is deleted, and those sentences are tests.
 
-- `**Do NOT edit `keep.py`.** Add the regression test in `src/k.py`.`
-- `Do NOT edit `keep.py` because the fix belongs in `src/k.py`.`
-- `Do NOT edit `keep.py` -- put the change in `src/k.py`.`
-- `Do NOT rewrite `src/k.py` (append a new section).`
-
-So the branch must not be merged, and the description of "Under Do NOT" in
-`docs/documentation.md` on that branch claims more than the code does. Work on
-the reader stopped here. Options: match a whole clause against a closed form (the
-reviewer trialled it), or have the model list the files it must not change and
-stop reading English.
+A separate reviewer fuzzed the parser with 200,000 generated orders. The one
+shape that took in an unintended entry is a bare bullet with no heading after the
+last list, which reads as part of that list to a person too. It also found that
+the first prompt wording told the model to list every other named file as
+unchanged, so one omission from `FILES:` would excuse the file. The wording was
+narrowed; that last change was checked by tests only.
 
 Open:
 
-- `FILES: none` turns off the "nothing changed" failure, so a wrong `none` on an
-  order that names no file in backticks passes as `OK (unproven)`. `main` failed
-  that.
-
-- **Never tried with a real model,** so how often a model writes a readable list
-  is unknown.
-- Safe fallbacks to tune against real output: headings such as "Verification
-  Steps", notes such as `(new test)` or `(extend)`, names containing `+`, `$`,
-  `#` or `~`, and a line over 1,000 characters after the list. In each case the
-  order is judged as on `main`.
-- A numbered list whose entries carry notes can still raise a false "order is
-  inverted" plan lint.
+- **Never tried with a real model,** so how often a model writes two readable
+  lists, and puts the right files on them, is unknown.
+- A model that lists a needed file under `LEAVE UNCHANGED:` and leaves it off
+  `FILES:` excuses that file.
+- `FILES: none` turns off the "nothing changed" failure, so an agent that did
+  nothing can pass as `OK (unproven)`. `main` failed that when the order named no
+  file.
+- Safe fallbacks to tune against real output: a folder or a note on
+  `LEAVE UNCHANGED:`, headings such as "Verification Steps", `FILES:` notes such
+  as `(new test)`, names containing `+`, `$`, `#` or `~`. In each case nothing is
+  excused.
+- A list split by a blank line, or numbered entries with notes, can raise a false
+  plan lint. The verdict is not affected.
 
 ## 5. Final health (after remediation)
 
