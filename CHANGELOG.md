@@ -23,8 +23,15 @@ Notable changes. Bug detail (symptom, diagnosis, fix) lives in
   missing, cut off or unreadable list excuses nothing. The stages, single reply
   and 4-gate styles ask for no lists. A model may list every other file as
   unchanged; a file it then forgets on `FILES:` is excused.
+- Local models no longer think unless `PROMPTX_LOCAL_THINKING=on`. Unset used to
+  mean "the model decides". The setting now applies to `--local` and the local
+  page too, not only the hosted page. `on` waits 900 s and allows at least 8000
+  output tokens. Run `install.sh` again to get the new `promptx_local.py`.
 
 ### Fixed
+- A thinking model served by Ollama could spend the whole 180 s reasoning and
+  return nothing. `off` was also ignored by Ollama, which reads
+  `reasoning_effort`, not `chat_template_kwargs`.
 - `--check` printed `OK` and exited 0 when the test run timed out or could not
   start. It now fails. When no tests ran it says `OK (unproven)`.
 - `--check` printed `OK` for a recorded work order that named no file and was

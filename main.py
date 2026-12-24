@@ -26,6 +26,7 @@ Config via env (all optional):
     OPENROUTER_API_KEY  falls back to opencode's auth store
     PROMPTX_LOCAL_URL   default http://localhost:11434/v1/chat/completions (Ollama)
     PROMPTX_LOCAL_MODEL required for --local: the model your server has loaded
+    PROMPTX_LOCAL_THINKING  on or off (default off): whether a local model thinks
     PROMPTX_HOSTED_URL  default http://localhost:7331 (where --push uploads)
 """
 
@@ -38,6 +39,8 @@ import subprocess
 import sys
 import urllib.error
 import urllib.request
+
+import promptx_local
 
 # Sits next to this script in ~/bin. Without it, promptx still works on
 # filenames alone; you just lose --scan.
@@ -56,6 +59,8 @@ DEFAULT_MODEL = os.getenv("PROMPTX_MODEL", "google/gemini-2.5-flash-lite")
 LOCAL_URL = os.getenv("PROMPTX_LOCAL_URL", "http://localhost:11434/v1/chat/completions")
 # No default: it must name the model your server has loaded.
 LOCAL_MODEL = os.getenv("PROMPTX_LOCAL_MODEL", "")
+# Parsed only when a local model is called, so a typo cannot break --check.
+LOCAL_THINKING = os.getenv("PROMPTX_LOCAL_THINKING")
 INDEX_DIR = pathlib.Path(os.getenv("PROMPTX_INDEX_DIR",
                                    str(pathlib.Path.home() / ".promptx/index")))
 HOSTED_URL = os.getenv("PROMPTX_HOSTED_URL", "http://localhost:7331")
@@ -256,7 +261,7 @@ def reply_text(data):
     return text, None
 
 
-def expand(request, model, context=None, local=False, timeout=180, deep=None):
+def expand(request, model, context=None, local=False, deep=None):
     user = request
     if deep:
         user = (f"{deep}\n\nRequest: {request}\n\n"
@@ -282,6 +287,8 @@ def expand(request, model, context=None, local=False, timeout=180, deep=None):
         "temperature": 0.3,
         "max_tokens": 2400,
     }
+    on = local and promptx_local.thinking(LOCAL_THINKING)
+    timeout = promptx_local.prepare(payload, on) if local else 180
     headers = {"Content-Type": "application/json"}
     url = LOCAL_URL if local else OPENROUTER_URL
     if not local:
@@ -291,12 +298,15 @@ def expand(request, model, context=None, local=False, timeout=180, deep=None):
 
     try:
         req = urllib.request.Request(url, json.dumps(payload).encode(), headers)
-        with urllib.request.urlopen(req, timeout=timeout) as r:
+        with promptx_local.urlopen(req, timeout) as r:
             data = json.loads(r.read())
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode()[:200] if hasattr(exc, "read") else ""
         raise SystemExit(f"promptx: HTTP {exc.code} from {url}\n  {detail}")
     except (urllib.error.URLError, OSError, http.client.HTTPException) as exc:
+        if local and promptx_local.timed_out(exc):
+            raise SystemExit(f"promptx: no answer from {url} within {timeout} s.\n  "
+                             f"{promptx_local.hint(on)}")
         raise SystemExit(f"promptx: cannot reach {url}: {exc}")
     except ValueError as exc:   # not JSON, or an unusable URL
         raise SystemExit(f"promptx: bad response from {url}: {exc}")
@@ -305,6 +315,8 @@ def expand(request, model, context=None, local=False, timeout=180, deep=None):
         raise SystemExit(f"promptx: API error: {str(data['error'])[:200]}")
     text, err = reply_text(data)
     if err:
+        if local and "token limit" in err:
+            err += " " + promptx_local.hint(on)
         raise SystemExit(f"promptx: {err}")
 
     # A work order that stops mid-sentence is worse than a short one: the agent

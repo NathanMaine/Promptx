@@ -369,7 +369,7 @@ chmod 600 .env
 | Your own list of models in the picker | `PROMPTX_MODELS_FILE`, a JSON list (format in [docs/deployment.md](docs/deployment.md#your-own-model-list)) |
 | A link back to your dashboard | `PROMPTX_HOME_URL` |
 | The **Autopilot** button | `PROMPTX_SPARK_VLLM_URL` and `PROMPTX_SPARK_VLLM_MODEL` (it uses only that local model) |
-| Local models think or not | `PROMPTX_LOCAL_THINKING` = `off` or `on` (unset: the model decides; Qwen4 thinks by default and is about 3x slower) |
+| Local models think or not | `PROMPTX_LOCAL_THINKING` = `off` (default) or `on` (slower: 900 s limit instead of 180) |
 
 Every setting is described in [`.env.example`](.env.example) and
 [docs/documentation.md](docs/documentation.md#configuration).
@@ -665,6 +665,7 @@ seconds beats a wrong implementation you catch in an hour.
 | [server.py](server.py) | The hosted page: three steps, model descriptions, history, and the JSON API. |
 | [promptx_styles.py](promptx_styles.py) | Output styles, the combination guide, the vague-word lint, stage splitting, the map summary, and presets. |
 | [promptx_index.py](promptx_index.py) | The structural indexer behind `--scan` and the map. |
+| [promptx_local.py](promptx_local.py) | Calls to your own model server: the thinking setting, its time limits, and the retry when a server rejects it. |
 | [promptx_version.py](promptx_version.py) + [VERSION](VERSION) | Which release this is: shown by `--version`, in the page footers, and at `GET /api/version`. |
 | [docs/img/](docs/img/) | The banner, screenshots and demo GIF in this README (screenshots made with a demo project). |
 | [tests/](tests/) | Standard-library unit tests: `python3 -m unittest discover -s tests`. |

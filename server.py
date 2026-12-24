@@ -34,6 +34,7 @@ except ImportError:
 
 # Output styles, presets and the vague-word lint (0.4.0). Required: the page
 # draws its controls from it.
+import promptx_local
 import promptx_styles
 
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
@@ -52,22 +53,8 @@ SPARK_VLLM_MODEL = os.getenv("PROMPTX_SPARK_VLLM_MODEL", "")
 LOCAL_LABEL = os.getenv("PROMPTX_LOCAL_LABEL", "").strip()
 
 
-def _thinking(value):
-    """PROMPTX_LOCAL_THINKING: unset sends nothing and the model's chat template
-    decides; on/off sends chat_template_kwargs.enable_thinking. Qwen4 thinks by
-    default, which made expansions about 3x slower and used up to half the
-    output budget on reasoning the user never sees."""
-    v = (value or "").strip().lower()
-    if not v:
-        return None
-    if v in ("on", "true", "1", "yes"):
-        return True
-    if v in ("off", "false", "0", "no"):
-        return False
-    raise SystemExit(f"promptx: PROMPTX_LOCAL_THINKING={value!r} must be on or off (or unset).")
-
-
-LOCAL_THINKING = _thinking(os.getenv("PROMPTX_LOCAL_THINKING"))
+# Both local slots. Off unless asked for: see promptx_local.
+LOCAL_THINKING = promptx_local.thinking(os.getenv("PROMPTX_LOCAL_THINKING"))
 
 
 def _local_label(engine):
@@ -397,8 +384,7 @@ def expand(request, model, ctx_dir, opts=None, out=None):
                             {"role": "user", "content": user}],
                "temperature": 0.3,
                "max_tokens": max(6000 if deepseek else 2400, promptx_styles.token_budget(o))}
-    if local and LOCAL_THINKING is not None:
-        payload["chat_template_kwargs"] = {"enable_thinking": LOCAL_THINKING}
+    timeout = promptx_local.prepare(payload, LOCAL_THINKING) if local else 180
     headers = {"Content-Type": "application/json"}
     url = (SPARK_VLLM_URL if vllm else SPARK_URL) if local else (DEEPSEEK_URL if deepseek else OPENROUTER_URL)
     if local and not payload["model"]:
@@ -419,7 +405,7 @@ def expand(request, model, ctx_dir, opts=None, out=None):
 
     try:
         req = urllib.request.Request(url, json.dumps(payload).encode(), headers)
-        with urllib.request.urlopen(req, timeout=180) as r:
+        with promptx_local.urlopen(req, timeout) as r:
             data = json.loads(r.read())
     except urllib.error.HTTPError as e:
         msg = ""
@@ -429,12 +415,17 @@ def expand(request, model, ctx_dir, opts=None, out=None):
             pass
         return None, f"HTTP {e.code}: {msg or 'request rejected'}"
     except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
+        if local and promptx_local.timed_out(e):
+            return None, (f"No answer from {url} within {timeout} s. "
+                          f"{promptx_local.hint(LOCAL_THINKING)}")
         return None, f"Cannot reach {url}: {e}"
     except ValueError as e:   # not JSON, or an unusable URL
         return None, f"Bad response from {url}: {e}"
 
     text, err = reply_text(data)
     if err:
+        if local and "token limit" in err:
+            err += " " + promptx_local.hint(LOCAL_THINKING)
         return None, err
     lint = promptx_styles.lint(text, o, "output")
     text, _ = promptx_styles.ensure_gates(text, o)

@@ -21,10 +21,13 @@ import urllib.error
 import urllib.request
 import webbrowser
 
+import promptx_local
+
 OPENROUTER_URL = "https://openrouter.ai/api/v1/chat/completions"
 LOCAL_URL = os.getenv("PROMPTX_LOCAL_URL", "http://localhost:11434/v1/chat/completions")
 # No default: it must name the model your server has loaded.
 LOCAL_MODEL = os.getenv("PROMPTX_LOCAL_MODEL", "")
+LOCAL_THINKING = promptx_local.thinking(os.getenv("PROMPTX_LOCAL_THINKING"))
 INDEX_DIR = pathlib.Path(os.getenv("PROMPTX_INDEX_DIR",
                                    str(pathlib.Path.home() / ".promptx/index")))
 
@@ -223,6 +226,7 @@ def expand(request, model, ctx_dir):
                      {"role": "user", "content": user}],
         "temperature": 0.3, "max_tokens": 2400,
     }
+    timeout = promptx_local.prepare(payload, LOCAL_THINKING) if local else 180
     headers = {"Content-Type": "application/json"}
     url = LOCAL_URL if local else OPENROUTER_URL
     if not local:
@@ -235,7 +239,7 @@ def expand(request, model, ctx_dir):
 
     try:
         req = urllib.request.Request(url, json.dumps(payload).encode(), headers)
-        with urllib.request.urlopen(req, timeout=180) as r:
+        with promptx_local.urlopen(req, timeout) as r:
             data = json.loads(r.read())
     except urllib.error.HTTPError as e:
         body = ""
@@ -245,12 +249,17 @@ def expand(request, model, ctx_dir):
             pass
         return None, f"HTTP {e.code}: {body or 'request rejected'}"
     except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
+        if local and promptx_local.timed_out(e):
+            return None, (f"No answer from {url} within {timeout} s. "
+                          f"{promptx_local.hint(LOCAL_THINKING)}")
         return None, f"Cannot reach {url}: {e}"
     except ValueError as e:   # not JSON, or an unusable URL
         return None, f"Bad response from {url}: {e}"
 
     text, err = reply_text(data)
     if err:
+        if local and "token limit" in err:
+            err += " " + promptx_local.hint(LOCAL_THINKING)
         return None, err
 
     # A work order that stops mid-sentence is worse than a short one: the agent

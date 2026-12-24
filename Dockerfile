@@ -24,7 +24,7 @@ WORKDIR /app
 
 # Hosted server plus its three modules and the version file. main.py / web.py
 # are local-machine tools and do not belong in the image.
-COPY server.py promptx_index.py promptx_styles.py promptx_version.py VERSION ./
+COPY server.py promptx_index.py promptx_local.py promptx_styles.py promptx_version.py VERSION ./
 
 # read_only rootfs in compose means no bytecode cache writes either.
 ENV PYTHONDONTWRITEBYTECODE=1 \

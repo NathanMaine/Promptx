@@ -588,18 +588,14 @@ class ExpandWiring(unittest.TestCase):
                          6000)
 
     def test_local_thinking_setting(self):
-        """Unset sends nothing; off/on reach local slots only; bad values stop startup."""
-        self.assertIsNone(server._thinking(None))
-        self.assertIsNone(server._thinking("  "))
-        self.assertIs(server._thinking("OFF"), False)
-        self.assertIs(server._thinking("on"), True)
-        with self.assertRaises(SystemExit):
-            server._thinking("maybe")
-        self.assertNotIn("chat_template_kwargs", self.run_expand(None))
+        """Off/on reach local slots only. Parsing and the default: test_local.py."""
         with mock.patch.object(server, "LOCAL_THINKING", False):
-            self.assertEqual(self.run_expand(None)["chat_template_kwargs"], {"enable_thinking": False})
-            self.assertNotIn("chat_template_kwargs",
-                             self.run_expand(None, model="deepseek-v4-flash"))
+            sent = self.run_expand(None)
+            self.assertEqual(sent["chat_template_kwargs"], {"enable_thinking": False})
+            self.assertEqual(sent["reasoning_effort"], "none")
+            hosted = self.run_expand(None, model="deepseek-v4-flash")
+            self.assertNotIn("chat_template_kwargs", hosted)
+            self.assertNotIn("reasoning_effort", hosted)
         with mock.patch.object(server, "LOCAL_THINKING", True):
             self.assertEqual(self.run_expand(None)["chat_template_kwargs"], {"enable_thinking": True})
 

@@ -2,7 +2,7 @@
 # Installs promptx and promptx-web into ~/bin.
 #
 # No dependencies to install: promptx is standard library only. This just
-# copies two files and makes sure ~/bin is on your PATH.
+# copies the files and makes sure ~/bin is on your PATH.
 
 set -euo pipefail
 
@@ -28,11 +28,13 @@ install -m 755 "$SRC/web.py"  "$DEST/promptx-web"
 # Imported by both. Must sit next to them: Python looks in the script's own
 # directory first, which is how the CLI finds it without a package install.
 install -m 644 "$SRC/promptx_index.py" "$DEST/promptx_index.py"
+install -m 644 "$SRC/promptx_local.py" "$DEST/promptx_local.py"
 install -m 644 "$SRC/promptx_version.py" "$DEST/promptx_version.py"
 install -m 644 "$SRC/VERSION" "$DEST/VERSION"
 echo "    promptx"
 echo "    promptx-web"
 echo "    promptx_index.py  (structural indexing, enables --scan)"
+echo "    promptx_local.py  (calls to your own model server)"
 echo "    promptx_version.py + VERSION  (so you can see what is running)"
 
 # ~/bin on PATH?

@@ -50,7 +50,7 @@ The settings that matter:
 | `PROMPTX_LOCAL_LABEL` | What the picker calls your own machine, e.g. `GPU box`. Blank: "Local model". |
 | `PROMPTX_SPARK_URL`, `PROMPTX_SPARK_MODEL` | Optional local Ollama server and the model it has loaded. |
 | `PROMPTX_SPARK_VLLM_URL`, `PROMPTX_SPARK_VLLM_MODEL` | Optional local vLLM server and the model it has loaded. |
-| `PROMPTX_LOCAL_THINKING` | Optional `on` or `off` for the local slots' thinking (sends `chat_template_kwargs.enable_thinking`). Unset: the model decides. |
+| `PROMPTX_LOCAL_THINKING` | Optional `on` or `off` (default) for the local slots' thinking. `off` sends `reasoning_effort: "none"` and `chat_template_kwargs.enable_thinking: false`; `on` allows 900 s instead of 180. A server that rejects a field is asked again without it. |
 | `PROMPTX_HOME_URL` | Optional link back to your dashboard, shown at the top of the page. |
 | `PROMPTX_MODELS_FILE` | Optional JSON file that replaces the picker's model list. |
 
