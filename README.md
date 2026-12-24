@@ -64,7 +64,7 @@ colons.
 
 | Style | Use it when | You get |
 |---|---|---|
-| **Work order** | Your coding agent is capable (Claude, GPT, a large local model) and the task is one clear change. | The order of steps, a `FILES:` list of what must change, a VERIFICATION section that demands raw output, and a Do NOT list. |
+| **Work order** | Your coding agent is capable (Claude, GPT, a large local model) and the task is one clear change. | The order of steps, lists of files to change and to leave, a VERIFICATION section that demands raw output, and a Do NOT list. |
 | **Chained stages** | Your coding model is small, or the change is long. Tick **small model** for ~2B models. | 3 to 6 separate prompts you paste one at a time, each making one file or edit and ending with a Check line. |
 | **Single reply** | You are asking a chat model with no tools for one answer: a function, a regex, an explanation. | One self-contained prompt with the deliverable, the constraints, the answer format and a check. |
 | **Requirements spec** | You need a spec to review or hand off, with every requirement testable. | Numbered "shall" requirements, each with a Verify line; numbers the model cannot infer appear as `[TBD: question]`. |
@@ -450,7 +450,7 @@ settings stay as they were. The button appears only when
 
 | Shape | You get |
 |---|---|
-| Work order | The order of steps, a `FILES:` list of what must change, a verification section that demands raw output, and a Do NOT list. The default. |
+| Work order | The order of steps, lists of files to change and to leave, a verification section that demands raw output, and a Do NOT list. The default. |
 | Chained stages | 3 to 6 separate prompts, each making one file or one edit and ending with a "Check:" line. The **small model** switch keeps each stage under 120 words for ~2B models. |
 | Single reply | One self-contained prompt that a chat model answers in one reply, with no tools. |
 | Requirements spec | Numbered "shall" requirements, each with an acceptance check. Numbers the model cannot infer appear as `[TBD: question]`. |
@@ -566,11 +566,11 @@ asking the claimant more firmly.
 test result) together with the work order. `--check` looks again afterwards:
 
 ```
-SPEC NAMED 2 PATH(S)  (the FILES list, plus files named outside "Do NOT")
+SPEC NAMED 2 PATH(S)  (the FILES list, plus files named that are not on LEAVE UNCHANGED)
   [changed]   src/calc.py
   [UNTOUCHED] README.md   <- named in the spec, never changed
 
-UNSPECIFIED (1) - changed but never named in the spec
+UNSPECIFIED (1) - changed but not asked for
   ! tests/test_calc.py
 
 TESTS  (run here, not reported by the agent)
@@ -584,8 +584,8 @@ promptx runs the tests itself, on your machine; the agent's pasted output is
 never consulted. Exit code 1 on any mismatch, so it composes:
 `promptx -c . --check && git commit -am "done"`.
 
-A file named only under "Do NOT", and left off the work order's `FILES:` list,
-is not demanded, and editing it fails the check. See the
+A file on the work order's `LEAVE UNCHANGED:` list, and not on its `FILES:`
+list, is not demanded, and editing it fails the check. See the
 [documentation](docs/documentation.md) for the exact rule.
 
 ---

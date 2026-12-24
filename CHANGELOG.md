@@ -6,13 +6,13 @@ Notable changes. Bug detail (symptom, diagnosis, fix) lives in
 ## Unreleased
 
 ### Changed
-- Work orders now carry a `FILES:` list of the files to create, change or delete
-  (`FILES: none` for a task that changes nothing). `--check` now excuses a file
-  that is left off that list and named only under "Do NOT", so obeying "Do NOT
+- Work orders now carry two lists: `FILES:` (files to create, change or delete,
+  or `none`) and `LEAVE UNCHANGED:` (other files the order names). `--check`
+  excuses a file that is on the second and not the first, so obeying "Do NOT
   edit `x`" passes and editing `x` fails. Such files are printed as NOT REQUIRED.
   Every other named file is required, as before, and so is every listed one. A
   missing, cut off or unreadable list excuses nothing. The stages, single reply
-  and 4-gate styles ask for no list.
+  and 4-gate styles ask for no lists.
 
 ### Fixed
 - `--check` printed `OK` and exited 0 when the test run timed out or could not

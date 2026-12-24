@@ -68,19 +68,19 @@ is how one missing file turns into a debugging session.
 
 ### 3b. List what must change
 
-> *A `FILES:` section: one path per line, or `FILES: none`.*
+> *Two sections of bare paths: `FILES:` and `LEAVE UNCHANGED:`.*
 
 This rule is for `--check`, not for the agent. A work order names files for
 several reasons: to change them, to read them, to run them, and to leave them
 alone. `--check` used to require every one, so an agent that obeyed "Do NOT touch
 `x.py`" failed and one that edited it passed. Reading prohibitions back out of
-English was tried and failed three separate reviews. Asking the writer to state
-the list is the part code can check.
+English was tried twice and failed review each time: ordinary wording such as
+"Do NOT edit `a.py` because the fix belongs in `b.py`" excused the file that had
+to change. Asking the writer to state both lists is the part code can check.
 
-The list is not trusted on its own. A review showed that a model can leave a file
-off it, and a parser can half read it, and either one would excuse skipped work.
-So a file is excused only when two things agree: it is not on the list, and the
-order names it nowhere but under "Do NOT".
+Two lists, not one, because a single list would excuse whatever the model forgot
+to put on it. A file is excused only when the model names it as one to leave and
+does not also name it as one to change. A forgotten file stays required.
 
 ### 4. End with an explicit verification step
 

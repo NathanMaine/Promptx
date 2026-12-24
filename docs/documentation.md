@@ -331,7 +331,7 @@ ACTUAL CHANGES (2)
   [modified]  src/calc.py
   [modified]  tests/test_calc.py
 
-UNSPECIFIED (1) - changed but never named in the spec
+UNSPECIFIED (1) - changed but not asked for
   ! tests/test_calc.py
 
 TESTS  (run here, not reported by the agent)
@@ -350,48 +350,47 @@ size+mtime for files over 2 MB. Content hashing matters: `touch` fakes an mtime
 change, and an agent that rewrites a file byte-identically has not changed
 anything.
 
-**Which files are required.** A work order ends its steps with a `FILES:`
-section: every file to create, change or delete, or `FILES: none`. When
-`--check` can read that list, a file is excused only when both are true: it is
-not on the list, and the order names it nowhere but under "Do NOT". Changing an
-excused file is unspecified and fails. Excused files are printed as NOT REQUIRED
-and are watched, even in a dot-folder. So a file the model left off its list is
-still required if the steps or VERIFICATION name it, and a file that is only to
-be read counts as required too. `FILES: none` with nothing required and no change
-is reported as `OK (unproven)`.
+**Which files are required.** A work order ends its steps with two lists of
+paths. `FILES:` names every file to create, change or delete. `LEAVE UNCHANGED:`
+names every other file the order mentions: ones the agent must not touch, and
+ones it only reads or runs. A file is excused only when it is on the second list
+and not on the first. Changing an excused file is unspecified and fails. Excused
+files are printed as NOT REQUIRED and are watched, even in a dot-folder.
 
-"Under Do NOT" means one plain ban: "Do NOT", "Do not" or "Don't", or an entry
-under such a heading, followed by a verb such as touch, edit or change and then
-nothing that could ask for work. A second clause ("Do NOT edit `a.py`, update
-`b.py`"), an exception ("except", "without", "only") or another verb ("Do NOT
-forget") is not excused. When in doubt a file stays required, so some honest
-prohibitions, such as one with a reason after a comma, still count.
+A file the model left off both lists is still required if the order mentions it,
+and the report says so. The wording of the "Do NOT" section is never read to
+excuse anything. What `--check` cannot catch: a model that puts a file it needed
+changed on `LEAVE UNCHANGED:` and leaves it off `FILES:` excuses that file. Read
+the NOT REQUIRED list.
 
-`FILES: none` also switches off the rule that a recorded order followed by no
-change fails. An agent that did nothing then gets `OK (unproven)` when the order
-names no file in backticks and none that the index knows.
+`FILES: none` with nothing required and no change is reported as `OK (unproven)`.
+It also switches off the rule that a recorded order followed by no change fails,
+so an agent that did nothing gets `OK (unproven)` when every file the order
+mentions is excused or it mentions none.
 
-The list is ignored unless it can be read in full: one `FILES:` heading in
-capitals, then one path per line. A path may carry only a one-word note such as
-`(new)` or `(delete)`. After the last entry comes the end of the order or the
-`VERIFICATION`, `Do NOT` or `STOP RULES` section. Anything else discards the
-list, as does an order marked CUT OFF or output in chained stages. Chained
-stages, single reply and the 4-gate build ask for no list.
+A list is ignored unless it can be read in full: one heading in capitals
+(`FILES:` or `LEAVE UNCHANGED:`), then one path per line, ending at the other
+list, the `VERIFICATION`, `Do NOT` or `STOP RULES` section, or the end of the
+order. A `FILES:` path may carry a one-word note such as `(new)` or `(delete)`.
+A `LEAVE UNCHANGED:` entry may carry no note, `::test_name` or line number, and
+must be a file, not a folder, because a ban on part of a file must not excuse
+all of it. Both lists are ignored for an order marked CUT OFF or written as
+chained stages. Chained stages, single reply and the 4-gate build ask for no
+lists.
 
-A bare dot-file such as `.env` is still not watched unless the list names it, so
-editing one under "Do NOT" goes unnoticed.
+Without a readable `LEAVE UNCHANGED:` list nothing is excused. A bare dot-file
+such as `.env` is watched only when a list or a backticked path names it.
 
-**Without a readable list**, every file the order mentions is required:
-backticked file paths, plus any indexed file whose name appears in the text. A
-name that appears only inside a longer listed path (`api.py` in
-`tests/test_api.py`) is not counted. Test and inspection commands (`pytest`,
-`npm test`, `git diff`, `ls` and similar), folders and `::test_name` suffixes are
-not counted as files. Other commands are, so `./scripts/test.sh --fast` still
-reads as a file that never changed. A named file is watched even in a dot-folder
-or `build/`. Files listed under "Do NOT" count as named, and so do names such as
-`json.loads`. A recorded work order followed by no change in a watched file
-fails, even if the work was done in an unwatched one. Read the SPEC NAMED list
-before trusting a verdict.
+**Which files are mentioned:** backticked file paths, plus any indexed file whose
+name appears in the text. A name that appears only inside a longer listed path
+(`api.py` in `tests/test_api.py`) is not counted. Test and inspection commands
+(`pytest`, `npm test`, `git diff`, `ls` and similar), folders and `::test_name`
+suffixes are not counted as files. Other commands are, so
+`./scripts/test.sh --fast` still reads as a file that never changed. Names such as
+`json.loads` count too. A named file is watched even in a dot-folder or `build/`.
+A recorded work order with no readable `FILES:` list, followed by no change in a
+watched file, fails when it names none, even if the work was done in an unwatched
+one. Read the SPEC NAMED list before trusting a verdict.
 
 **What it still cannot tell you.** If a suite was already green it stays green
 whether the agent worked or slept. Tests prove the code works; the *diff*
