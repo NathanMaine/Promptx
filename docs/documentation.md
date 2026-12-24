@@ -267,6 +267,11 @@ One JSON file per indexed folder, named by a hash of its absolute path:
 - CLI and local UI: `~/.promptx/index/`
 - Hosted server: `/app/.index/` (override with `PROMPTX_INDEX_DIR`)
 
+A symlinked file is listed by name and never read, wherever it points. A target
+inside the project is mapped under its own name. A map stored by an older version
+shows file names only until it is scanned again. A map pushed by an older version
+is not cleaned and still holds what it read through links: run `--push` again.
+
 Refresh is incremental. A file whose size **and** mtime match the cached entry
 is reused untouched, so re-scanning after editing two files parses two files.
 `force=True` on the API (not exposed as a CLI flag) re-parses everything;

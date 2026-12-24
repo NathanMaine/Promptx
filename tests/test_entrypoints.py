@@ -7,6 +7,7 @@ Stdlib only. The model call is replaced with a fake; HTTP tests use loopback.
 import http.client
 import io
 import json
+import os
 import pathlib
 import subprocess
 import sys
@@ -200,6 +201,121 @@ class ScannedMap(unittest.TestCase):
             self.assertIn("from_the_laptop.py", self.sent[-1])
             self.assertNotIn("app.py  (", self.sent[-1])
         self.assertEqual(json.loads(cached.read_text()), data)
+
+
+@unittest.skipUnless(hasattr(os, "symlink") and os.name == "posix", "needs symlinks")
+class Symlinks(unittest.TestCase):
+    """A cloned repository can hold a link to any file on this machine. The map
+    goes to the model, so nothing is read through a link."""
+
+    SECRETS = ("KEY-IN-A-NOTE", "PASSWORD-IN-A-DOCSTRING", "DEFAULT-IN-A-SIGNATURE",
+               "NAME-IN-A-CONFIG", "KEY-IN-DOT-ENV")
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = pathlib.Path(tmp.name).resolve()
+        self.proj, self.cache = self.tmp / "proj", self.tmp / "cache"
+        outside = self.tmp / "outside"
+        self.proj.mkdir()
+        outside.mkdir()
+        (outside / "a.txt").write_text("KEY-IN-A-NOTE\n")
+        (outside / "b.py").write_text('"""PASSWORD-IN-A-DOCSTRING"""\n')
+        (outside / "c.js").write_text(
+            'export function connect(p = "DEFAULT-IN-A-SIGNATURE") {}\n')
+        (outside / "d.json").write_text('{"NAME-IN-A-CONFIG": 1}\n')
+        (self.proj / ".env").write_text("KEY-IN-DOT-ENV\n")
+        (self.proj / "real.py").write_text("def real_function(): pass\n")
+        self.links = {"NOTES.txt": outside / "a.txt", "helpers.py": outside / "b.py",
+                      "db.js": outside / "c.js", "conf.json": outside / "d.json",
+                      "env.md": self.proj / ".env", "alias.py": self.proj / "real.py"}
+        for name, target in self.links.items():
+            (self.proj / name).symlink_to(target)
+
+    def assertNothingLeaked(self, text):
+        for secret in self.SECRETS:
+            self.assertNotIn(secret, text)
+
+    def poisoned_index(self):
+        """What the previous version stored: the target's text under the link."""
+        idx = promptx_index.scan(self.proj, self.cache)
+        idx.pop("format", None)                       # it wrote no format number
+        for name, target in self.links.items():
+            if not (self.proj / name).is_symlink():
+                (self.proj / name).symlink_to(target)
+            st = (self.proj / name).stat()
+            idx["files"][name] = {"size": st.st_size, "mtime": int(st.st_mtime),
+                                  "imports": [], "defs": [], "doc": "KEY-IN-A-NOTE"}
+        promptx_index.cache_path(self.proj, self.cache).write_text(json.dumps(idx))
+
+    def test_a_scan_lists_a_link_and_reads_nothing_through_it(self):
+        idx = promptx_index.scan(self.proj, self.cache)
+        text = promptx_index.render(idx)
+        self.assertNothingLeaked(text)
+        self.assertNothingLeaked(promptx_index.cache_path(self.proj, self.cache).read_text())
+        for name in self.links:
+            self.assertIn(name, idx["files"])
+            self.assertIn(name, text)
+        self.assertIn("real_function", text)          # the real file is still mapped
+
+    def test_a_rescan_does_not_reuse_what_an_older_version_read(self):
+        self.poisoned_index()
+        promptx_index.scan(self.proj, self.cache)
+        self.assertNothingLeaked(promptx_index.cache_path(self.proj, self.cache).read_text())
+
+    def test_a_stored_map_is_cleaned_before_it_is_used(self):
+        """The hosted server builds prompts from the stored map without a rescan."""
+        self.poisoned_index()
+        with mock.patch.object(server, "INDEX_DIR", self.cache):
+            self.assertNothingLeaked(server.deep_context(str(self.proj)))
+            for mode in ("summary", "full"):
+                self.assertNothingLeaked(server.project_map(str(self.proj), mode)["text"])
+
+    def test_an_old_map_is_cleaned_even_when_the_link_is_gone(self):
+        """A branch switch, a removed folder: the disk no longer shows the link."""
+        for change in ("link deleted", "folder removed"):
+            with self.subTest(change):
+                self.poisoned_index()
+                if change == "link deleted":
+                    for name in self.links:
+                        (self.proj / name).unlink()
+                else:
+                    for child in self.proj.iterdir():
+                        child.unlink()
+                    self.proj.rmdir()
+                with mock.patch.object(server, "INDEX_DIR", self.cache):
+                    self.assertNothingLeaked(server.deep_context(str(self.proj)) or "")
+
+    def test_a_rescan_restores_what_cleaning_an_old_map_dropped(self):
+        self.poisoned_index()
+        idx = promptx_index.scan(self.proj, self.cache)
+        self.assertIn("real_function", promptx_index.render(idx))
+        self.assertIn("real_function",
+                      promptx_index.render(promptx_index.load_index(self.proj, self.cache)))
+
+    def test_a_link_to_nothing_is_listed_like_any_other(self):
+        """Listing only links whose target exists would tell which files exist."""
+        (self.proj / "gone.txt").symlink_to(self.tmp / "no-such-file")
+        self.assertIn("gone.txt", promptx_index.scan(self.proj, self.cache)["files"])
+
+    @unittest.skipIf(getattr(os, "geteuid", lambda: 0)() == 0, "needs file permissions")
+    def test_a_folder_that_became_unreadable_does_not_break_the_map(self):
+        locked = self.proj / "locked"
+        locked.mkdir()
+        (locked / "x.py").write_text("def x(): pass\n")
+        for stamp in (True, False):
+            with self.subTest(stamped=stamp):
+                locked.chmod(0o700)
+                idx = promptx_index.scan(self.proj, self.cache)
+                if not stamp:
+                    idx.pop("format", None)
+                    promptx_index.cache_path(self.proj, self.cache).write_text(json.dumps(idx))
+                locked.chmod(0)
+                try:
+                    self.assertIsNotNone(promptx_index.load_index(self.proj, self.cache))
+                    promptx_index.scan(self.proj, self.cache)
+                finally:
+                    locked.chmod(0o700)
 
 
 class Exec(unittest.TestCase):

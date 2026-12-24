@@ -25,6 +25,7 @@ import json
 import os
 import pathlib
 import re
+import stat
 import subprocess
 import time
 
@@ -229,6 +230,10 @@ def outline_file(path):
 # scanning and caching
 # --------------------------------------------------------------------------
 
+# 2: nothing is read through a symlink
+INDEX_FORMAT = 2
+
+
 def cache_path(root, cache_dir):
     """One cache file per indexed folder, named by a hash of its path."""
     h = hashlib.sha1(str(pathlib.Path(root).resolve()).encode()).hexdigest()[:16]
@@ -240,9 +245,25 @@ def load_index(root, cache_dir):
     if not p.exists():
         return None
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        idx = json.loads(p.read_text(encoding="utf-8"))
     except (json.JSONDecodeError, OSError):
         return None
+    _forget_old_text(idx)
+    return idx
+
+
+def _forget_old_text(index):
+    """An older version read through symlinks and stored what it found, and the
+    hosted server uses a stored map without rescanning. The link may be gone by
+    now, so keep only the names from any map that version wrote. A pushed map
+    was built elsewhere and cannot be rebuilt here: it is left as it is."""
+    files = index.get("files")
+    if (index.get("remote") or index.get("format") == INDEX_FORMAT
+            or not isinstance(files, dict)):
+        return
+    for rel, entry in files.items():
+        if isinstance(entry, dict):
+            files[rel] = {k: entry[k] for k in ("size", "mtime") if k in entry}
 
 
 def current_index(root, cache_dir):
@@ -275,7 +296,9 @@ def scan(root, cache_dir, force=False, max_files=None):
         raise ValueError(f"not a directory: {root}")
     max_files = max_files or MAX_FILES
 
-    old = {} if force else ((load_index(root, cache_dir) or {}).get("files") or {})
+    stored = {} if force else (load_index(root, cache_dir) or {})
+    # entries from an older format have lost their text, so they are parsed again
+    old = (stored.get("files") or {}) if stored.get("format") == INDEX_FORMAT else {}
     files, reused, parsed = {}, 0, 0
 
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
@@ -286,13 +309,16 @@ def scan(root, cache_dir, force=False, max_files=None):
                 continue
             full = pathlib.Path(dirpath) / name
             try:
-                st = full.stat()
+                st = full.lstat()
             except OSError:
                 continue
             rel = str(full.relative_to(root))
 
             prev = old.get(rel)
-            if prev and prev.get("size") == st.st_size and prev.get("mtime") == int(st.st_mtime):
+            if stat.S_ISLNK(st.st_mode):
+                # never read: the target can be any file on this machine
+                files[rel] = {"size": st.st_size, "mtime": int(st.st_mtime)}
+            elif prev and prev.get("size") == st.st_size and prev.get("mtime") == int(st.st_mtime):
                 files[rel] = prev
                 reused += 1
             else:
@@ -309,6 +335,7 @@ def scan(root, cache_dir, force=False, max_files=None):
             break
 
     index = {
+        "format": INDEX_FORMAT,
         "root": str(root),
         "scanned_at": int(time.time()),
         "file_count": len(files),
