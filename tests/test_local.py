@@ -156,10 +156,19 @@ class FrontEnds(unittest.TestCase):
                 self.assertEqual(self.sent[-1]["max_tokens"], 2400)
                 self.assertEqual(self.sent[-1]["chat_template_kwargs"], ON["chat_template_kwargs"])
 
+    def test_on_keeps_its_token_budget_when_only_the_field_is_refused(self):
+        for front in self.FRONTS:
+            with self.subTest(front=front):
+                self.sent.clear()
+                self.refuses = lambda body: "chat_template_kwargs" in body
+                self.assertIsNone(self.call(front, setting="on")[1])
+                self.assertEqual(self.fields(self.sent[-1]), [])
+                self.assertEqual(self.sent[-1]["max_tokens"], 8000)
+
     def test_the_retries_are_bounded_and_only_for_that(self):
         for front in self.FRONTS:
             for answers, kw, calls in (([rejected() for _ in range(9)], {}, 4),
-                                       ([rejected() for _ in range(9)], {"setting": "on"}, 3),
+                                       ([rejected() for _ in range(9)], {"setting": "on"}, 4),
                                        ([rejected(500)], {}, 1),
                                        ([rejected()], {"local": False}, 1)):
                 with self.subTest(front=front, calls=calls, **kw):

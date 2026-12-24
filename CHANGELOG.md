@@ -25,8 +25,8 @@ Notable changes. Bug detail (symptom, diagnosis, fix) lives in
   unchanged; a file it then forgets on `FILES:` is excused.
 - Local models no longer think unless `PROMPTX_LOCAL_THINKING=on`. Unset used to
   mean "the model decides". The setting now applies to `--local` and the local
-  page too, not only the hosted page. `on` waits 900 s and allows at least 8000
-  output tokens. Run `install.sh` again to get the new `promptx_local.py`.
+  page too, not only the hosted page. `on` waits 900 s and asks for 8000
+  output tokens, falling back to 2400 if the server refuses. Run `install.sh` again to get the new `promptx_local.py`.
 
 ### Fixed
 - A thinking model served by Ollama could spend the whole 180 s reasoning and

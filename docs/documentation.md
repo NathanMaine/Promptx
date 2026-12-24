@@ -420,7 +420,7 @@ built into the code.
 | `PROMPTX_MODEL` | `main.py` | `google/gemini-2.5-flash-lite` |
 | `PROMPTX_LOCAL_URL` | `main.py`, `web.py` | `http://localhost:11434/v1/chat/completions` |
 | `PROMPTX_LOCAL_MODEL` | `main.py`, `web.py` | unset: required for `--local`, names the model your server has loaded |
-| `PROMPTX_LOCAL_THINKING` | `main.py`, `web.py`, `server.py` | `off`: local models answer without thinking. `on`: they think, with a 900 s limit instead of 180 and at least 8000 output tokens |
+| `PROMPTX_LOCAL_THINKING` | `main.py`, `web.py`, `server.py` | `off`: local models answer without thinking. `on`: they think, with a 900 s limit instead of 180 and 8000 output tokens (2400 if the server refuses 8000) |
 | `PROMPTX_SPARK_URL` | `server.py` | `http://localhost:11434/v1/chat/completions`: the Ollama slot |
 | `PROMPTX_SPARK_MODEL` | `server.py` | unset: the Ollama slot reports it is not configured |
 | `PROMPTX_SPARK_VLLM_URL` | `server.py` | `http://localhost:8000/v1/chat/completions`: the vLLM slot |

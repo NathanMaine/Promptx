@@ -34,10 +34,10 @@ def attempts(payload, on):
     template = {"chat_template_kwargs": {"enable_thinking": on}}
     if on:
         # No reasoning_effort: Ollama rejects a level for a model that cannot
-        # think. The larger reply is given up first: vLLM refuses a request
-        # whose max_tokens does not fit the model's context.
-        return [dict(payload, max_tokens=max(payload["max_tokens"], 8000), **template),
-                dict(payload, **template), payload]
+        # think. vLLM refuses a max_tokens that does not fit the model's
+        # context, and another server may refuse the field: drop each alone.
+        more = dict(payload, max_tokens=max(payload["max_tokens"], 8000))
+        return [dict(more, **template), dict(payload, **template), more, payload]
     # Ollama turns thinking off only for reasoning_effort; vLLM and llama.cpp
     # read chat_template_kwargs. A server may reject either one.
     effort = {"reasoning_effort": "none"}

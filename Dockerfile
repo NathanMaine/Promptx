@@ -1,6 +1,6 @@
 # promptx hosted server, containerized.
 #
-# Stdlib-only app, so the image is just Python plus four files, nothing to
+# Stdlib-only app, so the image is just Python plus five files, nothing to
 # compile, nothing to pip install. That is deliberate: a NAS you do not
 # control is still good enough, and the image cannot drift from the repo.
 #
