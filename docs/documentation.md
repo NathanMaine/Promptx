@@ -463,8 +463,8 @@ Not configurable without editing the source, but worth knowing:
 | Parameter | Value | Why |
 |---|---|---|
 | `temperature` | `0.3` | Low. You want a consistent format, not creative variety. |
-| `max_tokens` | `2400` | The system prompt asks for under 250 words; 2400 leaves headroom for deep-map work orders without inviting an essay. A `length` finish reason appends an explicit cut-off warning. Reasoning models (`deepseek-v4-flash`) get 6,000, because a thinking model can spend the whole 2,400 budget before it emits anything. |
-| `timeout` | 180s | Generous: a cold model on a loaded local box can be slow. |
+| `max_tokens` | `2400` | The system prompt asks for under 250 words; 2400 leaves headroom for deep-map work orders without inviting an essay. A `length` finish reason appends an explicit cut-off warning. Reasoning models (`deepseek-v4-flash`) get 6,000, because a thinking model can spend the whole 2,400 budget before it emits anything. A local model with `PROMPTX_LOCAL_THINKING=on` gets 8,000, or 2,400 if the server refuses that. |
+| `timeout` | 180s | Generous: a cold model on a loaded local box can be slow. 900s for a local model with `PROMPTX_LOCAL_THINKING=on`. |
 
 `HTTP-Referer` and `X-Title` headers are sent to OpenRouter for attribution.
 They are cosmetic and appear on your OpenRouter activity page.
@@ -473,9 +473,9 @@ They are cosmetic and appear on your OpenRouter activity page.
 
 Some models emit `<think>...</think>` regardless of instructions. Both clients
 split on `</think>` and `</thinking>` and keep only what follows the **last**
-marker. This is why the local option works at all: the Qwen model reliably
-emits traces, and they would otherwise be pasted into your coding agent as if
-they were part of the spec.
+marker. Local models are asked not to think unless `PROMPTX_LOCAL_THINKING=on`,
+but not every server honors that (LM Studio may ignore it for some models), and
+a trace would otherwise be pasted into your coding agent as part of the spec.
 
 ---
 

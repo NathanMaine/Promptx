@@ -22,7 +22,7 @@ LABEL org.opencontainers.image.title="promptx" \
 RUN useradd --uid 1000 --user-group promptx
 WORKDIR /app
 
-# Hosted server plus its three modules and the version file. main.py / web.py
+# Hosted server plus its four modules and the version file. main.py / web.py
 # are local-machine tools and do not belong in the image.
 COPY server.py promptx_index.py promptx_local.py promptx_styles.py promptx_version.py VERSION ./
 

@@ -226,7 +226,8 @@ def expand(request, model, ctx_dir):
                      {"role": "user", "content": user}],
         "temperature": 0.3, "max_tokens": 2400,
     }
-    timeout = promptx_local.prepare(payload, LOCAL_THINKING) if local else 180
+    on = LOCAL_THINKING if local else None
+    timeout = promptx_local.time_limit(on)
     headers = {"Content-Type": "application/json"}
     url = LOCAL_URL if local else OPENROUTER_URL
     if not local:
@@ -238,8 +239,7 @@ def expand(request, model, ctx_dir):
         headers["X-Title"] = "promptx-web"
 
     try:
-        req = urllib.request.Request(url, json.dumps(payload).encode(), headers)
-        with promptx_local.urlopen(req, timeout) as r:
+        with promptx_local.urlopen(url, payload, headers, on, timeout) as r:
             data = json.loads(r.read())
     except urllib.error.HTTPError as e:
         body = ""
@@ -251,7 +251,7 @@ def expand(request, model, ctx_dir):
     except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
         if local and promptx_local.timed_out(e):
             return None, (f"No answer from {url} within {timeout} s. "
-                          f"{promptx_local.hint(LOCAL_THINKING)}")
+                          f"{promptx_local.hint(on)}")
         return None, f"Cannot reach {url}: {e}"
     except ValueError as e:   # not JSON, or an unusable URL
         return None, f"Bad response from {url}: {e}"
@@ -259,7 +259,7 @@ def expand(request, model, ctx_dir):
     text, err = reply_text(data)
     if err:
         if local and "token limit" in err:
-            err += " " + promptx_local.hint(LOCAL_THINKING)
+            err += " " + promptx_local.hint(on)
         return None, err
 
     # A work order that stops mid-sentence is worse than a short one: the agent
@@ -268,6 +268,8 @@ def expand(request, model, ctx_dir):
         text += ("\n\n**WARNING: this work order was CUT OFF at the token limit "
                  "and is incomplete.** Steps after the last one shown are missing. "
                  "Narrow the request, or point -c at a subdirectory.")
+        if on:
+            text += " " + promptx_local.hint(on)
 
     # Guarantee the evidence gate in code, not by sampling. See
     # promptx_index.verification_block for why this is not a second model.

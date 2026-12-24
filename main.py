@@ -287,8 +287,8 @@ def expand(request, model, context=None, local=False, deep=None):
         "temperature": 0.3,
         "max_tokens": 2400,
     }
-    on = local and promptx_local.thinking(LOCAL_THINKING)
-    timeout = promptx_local.prepare(payload, on) if local else 180
+    on = promptx_local.thinking(LOCAL_THINKING) if local else None
+    timeout = promptx_local.time_limit(on)
     headers = {"Content-Type": "application/json"}
     url = LOCAL_URL if local else OPENROUTER_URL
     if not local:
@@ -297,8 +297,7 @@ def expand(request, model, context=None, local=False, deep=None):
         headers["X-Title"] = "promptx"
 
     try:
-        req = urllib.request.Request(url, json.dumps(payload).encode(), headers)
-        with promptx_local.urlopen(req, timeout) as r:
+        with promptx_local.urlopen(url, payload, headers, on, timeout) as r:
             data = json.loads(r.read())
     except urllib.error.HTTPError as exc:
         detail = exc.read().decode()[:200] if hasattr(exc, "read") else ""
@@ -325,6 +324,8 @@ def expand(request, model, context=None, local=False, deep=None):
         text += ("\n\n**WARNING: this work order was CUT OFF at the token limit "
                  "and is incomplete.** Steps after the last one shown are missing. "
                  "Narrow the request, or point -c at a subdirectory.")
+        if on:
+            text += " " + promptx_local.hint(on)
     return text
 
 

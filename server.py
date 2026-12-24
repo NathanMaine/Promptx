@@ -384,7 +384,8 @@ def expand(request, model, ctx_dir, opts=None, out=None):
                             {"role": "user", "content": user}],
                "temperature": 0.3,
                "max_tokens": max(6000 if deepseek else 2400, promptx_styles.token_budget(o))}
-    timeout = promptx_local.prepare(payload, LOCAL_THINKING) if local else 180
+    on = LOCAL_THINKING if local else None
+    timeout = promptx_local.time_limit(on)
     headers = {"Content-Type": "application/json"}
     url = (SPARK_VLLM_URL if vllm else SPARK_URL) if local else (DEEPSEEK_URL if deepseek else OPENROUTER_URL)
     if local and not payload["model"]:
@@ -404,8 +405,7 @@ def expand(request, model, ctx_dir, opts=None, out=None):
         headers["X-Title"] = "promptx"
 
     try:
-        req = urllib.request.Request(url, json.dumps(payload).encode(), headers)
-        with promptx_local.urlopen(req, timeout) as r:
+        with promptx_local.urlopen(url, payload, headers, on, timeout) as r:
             data = json.loads(r.read())
     except urllib.error.HTTPError as e:
         msg = ""
@@ -417,7 +417,7 @@ def expand(request, model, ctx_dir, opts=None, out=None):
     except (urllib.error.URLError, OSError, http.client.HTTPException) as e:
         if local and promptx_local.timed_out(e):
             return None, (f"No answer from {url} within {timeout} s. "
-                          f"{promptx_local.hint(LOCAL_THINKING)}")
+                          f"{promptx_local.hint(on)}")
         return None, f"Cannot reach {url}: {e}"
     except ValueError as e:   # not JSON, or an unusable URL
         return None, f"Bad response from {url}: {e}"
@@ -425,7 +425,7 @@ def expand(request, model, ctx_dir, opts=None, out=None):
     text, err = reply_text(data)
     if err:
         if local and "token limit" in err:
-            err += " " + promptx_local.hint(LOCAL_THINKING)
+            err += " " + promptx_local.hint(on)
         return None, err
     lint = promptx_styles.lint(text, o, "output")
     text, _ = promptx_styles.ensure_gates(text, o)
@@ -443,6 +443,8 @@ def expand(request, model, ctx_dir, opts=None, out=None):
         text += ("\n\n**WARNING: this work order was CUT OFF at the token limit "
                  "and is incomplete.** Steps after the last one shown are missing. "
                  "Narrow the request, or point -c at a subdirectory.")
+        if on:
+            text += " " + promptx_local.hint(on)
 
     # Guarantee the evidence gate in code, not by sampling. See
     # promptx_index.verification_block for why this is not a second model.
@@ -478,13 +480,12 @@ def autopilot(request, ctx_dir):
                "messages": [{"role": "system", "content": promptx_styles.autopilot_system()},
                             {"role": "user", "content": promptx_styles.autopilot_user(
                                 request, bool(str(ctx_dir or "").strip()))}],
-               "temperature": 0, "max_tokens": 600,
-               "chat_template_kwargs": {"enable_thinking": False}}
+               "temperature": 0, "max_tokens": 600}
     t0 = time.time()
     try:
-        req = urllib.request.Request(SPARK_VLLM_URL, json.dumps(payload).encode(),
-                                     {"Content-Type": "application/json"})
-        with urllib.request.urlopen(req, timeout=AUTOPILOT_TIMEOUT) as r:
+        with promptx_local.urlopen(SPARK_VLLM_URL, payload,
+                                   {"Content-Type": "application/json"},
+                                   False, AUTOPILOT_TIMEOUT) as r:
             body = r.read(AUTOPILOT_MAX_BYTES + 1)
         if len(body) > AUTOPILOT_MAX_BYTES:
             return {"error": "The local model sent an unexpectedly large response."}

@@ -13,7 +13,6 @@ import sys
 import threading
 import unittest
 import urllib.error
-import urllib.request
 from unittest import mock
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -49,7 +48,7 @@ class FrontEnds(unittest.TestCase):
 
     def setUp(self):
         self.sent, self.timeouts, self.answers = [], [], []
-        self.thinking = None
+        self.refuses = lambda body: False
         for p in (mock.patch("urllib.request.urlopen", self.model),
                   mock.patch("sys.stderr", io.StringIO()),
                   mock.patch.object(main, "LOCAL_MODEL", "m"),
@@ -65,6 +64,8 @@ class FrontEnds(unittest.TestCase):
     def model(self, req, timeout=None):
         self.sent.append(json.loads(req.data))
         self.timeouts.append(timeout)
+        if self.refuses(self.sent[-1]):
+            raise rejected()
         answer = self.answers.pop(0) if self.answers else reply()
         if isinstance(answer, BaseException):
             raise answer
@@ -87,6 +88,9 @@ class FrontEnds(unittest.TestCase):
             return server.expand("x", slot if local else "a/model", "")
 
     FRONTS = ("cli", "page", "server", "server vllm")
+
+    def fields(self, sent):
+        return sorted(k for k in sent if k in OFF)
 
     def test_thinking_is_off_unless_asked_for(self):
         for front in self.FRONTS:
@@ -118,38 +122,76 @@ class FrontEnds(unittest.TestCase):
                 self.assertNotIn("chat_template_kwargs", sent)
                 self.assertEqual((sent["max_tokens"], self.timeouts[-1]), (2400, 180))
 
-    def fields(self, sent):
-        return sorted(k for k in sent if k in OFF)
+    BOTH = ["chat_template_kwargs", "reasoning_effort"]
 
-    def test_a_rejected_field_is_dropped_one_at_a_time(self):
+    def test_each_rejection_tries_the_next_combination(self):
+        order = [self.BOTH, ["chat_template_kwargs"], ["reasoning_effort"], []]
         for front in self.FRONTS:
             for code in (400, 422):
                 with self.subTest(front=front, code=code):
+                    for n in (1, 2, 3):
+                        self.sent.clear()
+                        self.answers = [rejected(code) for _ in range(n)]
+                        self.assertEqual(self.call(front)[0].split("\n")[0], ORDER)
+                        self.assertEqual([self.fields(s) for s in self.sent], order[:n + 1])
+        self.assertIn("asking again", sys.stderr.getvalue())
+
+    def test_a_server_that_takes_only_one_field_still_turns_thinking_off(self):
+        for front in self.FRONTS:
+            for unknown in OFF:
+                with self.subTest(front=front, unknown=unknown):
                     self.sent.clear()
-                    self.answers = [rejected(code)]
+                    self.refuses = lambda body: unknown in body
                     self.assertEqual(self.call(front)[0].split("\n")[0], ORDER)
-                    self.assertEqual([self.fields(s) for s in self.sent],
-                                     [["chat_template_kwargs", "reasoning_effort"],
-                                      ["chat_template_kwargs"]])   # still off on vLLM
-                    self.sent.clear()
-                    self.answers = [rejected(code), rejected(code)]
-                    self.assertEqual(self.call(front)[0].split("\n")[0], ORDER)
-                    self.assertEqual(self.fields(self.sent[-1]), [])
-        self.assertIn("without reasoning_effort", sys.stderr.getvalue())
+                    self.assertEqual(self.fields(self.sent[-1]),
+                                     [k for k in self.BOTH if k != unknown])
+
+    def test_on_keeps_working_on_a_server_with_a_small_context(self):
+        # vLLM refuses a request whose max_tokens does not fit its context.
+        for front in self.FRONTS:
+            with self.subTest(front=front):
+                self.sent.clear()
+                self.refuses = lambda body: body["max_tokens"] > 4000
+                self.assertIsNone(self.call(front, setting="on")[1])
+                self.assertEqual(self.sent[-1]["max_tokens"], 2400)
+                self.assertEqual(self.sent[-1]["chat_template_kwargs"], ON["chat_template_kwargs"])
 
     def test_the_retries_are_bounded_and_only_for_that(self):
         for front in self.FRONTS:
-            for answers, kw, calls in (([rejected()] * 4, {}, 3),
-                                       ([rejected()] * 4, {"setting": "on"}, 2),
+            for answers, kw, calls in (([rejected() for _ in range(9)], {}, 4),
+                                       ([rejected() for _ in range(9)], {"setting": "on"}, 3),
                                        ([rejected(500)], {}, 1),
                                        ([rejected()], {"local": False}, 1)):
                 with self.subTest(front=front, calls=calls, **kw):
                     self.sent.clear()
-                    self.answers = list(answers)
+                    self.answers = answers
                     text, err = self.call(front, **kw)
                     self.assertIsNone(text)
                     self.assertTrue(err)
                     self.assertEqual(len(self.sent), calls)
+
+    def test_a_cut_off_order_names_the_setting_when_thinking_is_on(self):
+        for front in self.FRONTS:
+            with self.subTest(front=front):
+                self.answers = [reply(ORDER, finish_reason="length")]
+                self.assertIn("PROMPTX_LOCAL_THINKING=on", self.call(front, setting="on")[0])
+                self.answers = [reply(ORDER, finish_reason="length")]
+                self.assertNotIn("PROMPTX_LOCAL_THINKING", self.call(front)[0])
+
+    def test_autopilot_turns_thinking_off_the_same_way(self):
+        answer = '{"preset": "none", "why": "x"}'
+        for setting in (False, True):   # Autopilot never thinks, whatever is set
+            with self.subTest(setting=setting), \
+                 mock.patch.object(server, "LOCAL_THINKING", setting):
+                self.sent.clear()
+                self.answers = [rejected(), reply(answer)]
+                server.autopilot("fix the bug", "")
+                self.assertEqual([self.fields(s) for s in self.sent],
+                                 [self.BOTH, ["chat_template_kwargs"]])
+                self.assertEqual(self.sent[0]["reasoning_effort"], "none")
+                self.assertEqual(self.sent[0]["chat_template_kwargs"], {"enable_thinking": False})
+                self.assertEqual(self.sent[0]["max_tokens"], 600)
+                self.assertEqual(self.timeouts[-1], server.AUTOPILOT_TIMEOUT)
 
     def test_a_local_model_that_does_not_answer_in_time_names_the_setting(self):
         for front in self.FRONTS:
@@ -227,11 +269,11 @@ class RealServer(unittest.TestCase):
         self.addCleanup(srv.server_close)
         self.addCleanup(srv.shutdown)
         url = f"http://127.0.0.1:{srv.server_address[1]}/v1/chat/completions"
-        req = urllib.request.Request(url, json.dumps(dict(OFF, model="m")).encode())
-        with mock.patch("sys.stderr", io.StringIO()), L.urlopen(req, 10) as r:
+        with mock.patch("sys.stderr", io.StringIO()), \
+             L.urlopen(url, {"model": "m", "max_tokens": 2400}, {}, False, 10) as r:
             self.assertEqual(json.load(r), {"ok": True})
-        self.assertEqual(seen, [["chat_template_kwargs", "model", "reasoning_effort"],
-                                ["chat_template_kwargs", "model"]])
+        self.assertEqual(seen, [["chat_template_kwargs", "max_tokens", "model", "reasoning_effort"],
+                                ["chat_template_kwargs", "max_tokens", "model"]])
 
 
 if __name__ == "__main__":

@@ -11,11 +11,6 @@ import sys
 import urllib.error
 import urllib.request
 
-# Dropped in this order when a server rejects the request. Ollama turns thinking
-# off only for reasoning_effort; vLLM and llama.cpp read chat_template_kwargs.
-FIELDS = ("reasoning_effort", "chat_template_kwargs")
-
-
 def thinking(value):
     """PROMPTX_LOCAL_THINKING as True or False."""
     v = (value or "").strip().lower()
@@ -26,32 +21,42 @@ def thinking(value):
     raise SystemExit(f"promptx: PROMPTX_LOCAL_THINKING={value!r} must be on or off (or unset).")
 
 
-def prepare(payload, on):
-    """Add the thinking fields to a local request. Returns its time limit."""
-    payload["chat_template_kwargs"] = {"enable_thinking": on}
-    if not on:
-        payload["reasoning_effort"] = "none"
-        return 180
-    # No reasoning_effort: Ollama rejects a level for a model that cannot think.
-    payload["max_tokens"] = max(payload["max_tokens"], 8000)
-    return 900
+def time_limit(on):
+    """Seconds to wait. on is None for a hosted model."""
+    return 900 if on else 180
 
 
-def urlopen(req, timeout):
-    """urllib's urlopen. A server that rejects a thinking field is asked again
-    without it; a request that has none is sent once."""
-    while True:
+def attempts(payload, on):
+    """The request bodies to try, best first: a server that rejects one is sent
+    the next. on is None for a hosted model, which gets the payload as it is."""
+    if on is None:
+        return [payload]
+    template = {"chat_template_kwargs": {"enable_thinking": on}}
+    if on:
+        # No reasoning_effort: Ollama rejects a level for a model that cannot
+        # think. The larger reply is given up first: vLLM refuses a request
+        # whose max_tokens does not fit the model's context.
+        return [dict(payload, max_tokens=max(payload["max_tokens"], 8000), **template),
+                dict(payload, **template), payload]
+    # Ollama turns thinking off only for reasoning_effort; vLLM and llama.cpp
+    # read chat_template_kwargs. A server may reject either one.
+    effort = {"reasoning_effort": "none"}
+    return [dict(payload, **effort, **template), dict(payload, **template),
+            dict(payload, **effort), payload]
+
+
+def urlopen(url, payload, headers, on, timeout):
+    """POST the request, moving down attempts() while the server rejects it."""
+    bodies = attempts(payload, on)
+    for n, body in enumerate(bodies, 1):
+        req = urllib.request.Request(url, json.dumps(body).encode(), headers)
         try:
             return urllib.request.urlopen(req, timeout=timeout)
         except urllib.error.HTTPError as e:
-            body = json.loads(req.data)
-            field = next((f for f in FIELDS if f in body), None)
-            if e.code not in (400, 422) or field is None:
+            if e.code not in (400, 422) or n == len(bodies):
                 raise
-            print(f"promptx: HTTP {e.code} from the model server; asking again "
-                  f"without {field}.", file=sys.stderr)
-            del body[field]
-            req.data = json.dumps(body).encode()
+            print(f"promptx: HTTP {e.code} from the model server; asking again with "
+                  f"different thinking settings.", file=sys.stderr)
 
 
 def timed_out(exc):

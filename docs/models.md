@@ -44,7 +44,7 @@ billing and rate limits stay independent.
 | `meta-llama/llama-3.1-8b-instruct` | $0.05 | Rigid. Follows the template, adds nothing. Weakest at inferring what you left out. |
 | `inclusionai/ling-3.0-flash:free` | free | Fine for the task; rate limits bite under real use. |
 | `anthropic/claude-haiku-4.5` | ~$1 | Best at catching what you did *not* say. |
-| local (`--local`) | free | Your hardware. Verbose, emits `<think>`, nothing leaves the building. |
+| local (`--local`) | free | Your hardware. Verbose, thinking off unless you turn it on, nothing leaves the building. |
 
 ## Picking one
 
@@ -71,7 +71,7 @@ three-file fix. The pairing to know: scan with `PROMPTX_MAX_FILES` raised,
 expand with this.
 
 **Use `--local` for sensitive work.** Your request and your file tree never
-leave the LAN. The tradeoff is verbosity and reasoning traces.
+leave the LAN. The tradeoff is verbosity and speed.
 
 **Use `llama-3.1-8b-instruct` when you already know the answer** and just want
 it formatted as steps. It will not editorialize. It also will not save you.
