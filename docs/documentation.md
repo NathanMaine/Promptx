@@ -183,7 +183,7 @@ self_review, alternatives, fact_check), `plain` (off, pragmatic, strict),
 fields `role`, `audience`, `exclude`, `examples`, `failure` (2,000 characters
 each). Unknown keys and values are ignored. Omit `opts` for 0.3.0 behavior.
 
-Response is either `{"text": "1. Create ...", "opts": {...}, "version": "0.9.2",
+Response is either `{"text": "1. Create ...", "opts": {...}, "version": "0.10.0",
 "lint": [...], "parts": null, "rules_added": false}` or `{"error": "..."}`. For the chained-stages
 shape, `parts` is `{"intro", "stages": [{"n", "title", "text"}], "rules",
 "rules_attached", "tail"}` when the output has at least 2 stage headings.

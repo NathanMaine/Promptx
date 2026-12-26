@@ -3,7 +3,7 @@
 Notable changes. Bug detail (symptom, diagnosis, fix) lives in
 [docs/FIELD-NOTES.md](docs/FIELD-NOTES.md); this is the summary.
 
-## Unreleased
+## 0.10.0 - 2026-12-26
 
 ### Security
 - A scan followed a symlinked file to its target, anywhere on the machine, and
