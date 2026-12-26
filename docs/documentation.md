@@ -54,9 +54,9 @@ it takes an absolute path **on the server**, and reads nothing outside the
 project roots (`PROMPTX_ROOTS`, or `/projects` in Docker). A map already stored
 or pushed for another path can still be used under that path. Typing
 `/Users/you/myproject` into the hosted page will not work, because that path
-does not exist on the server: use **Pick folder on this computer** instead.
+does not exist on the server: use **Local folder…** instead.
 
-**Pick folder on this computer** reads the folder in your browser. For Python
+**Local folder…** reads the folder in your browser. For Python
 files it sends a skeleton: imports, def, class and method names with
 argument names, a plain-text start of each top-level docstring's first line
 (at most 160 characters), top-level UPPERCASE names and the last argument of
@@ -149,9 +149,11 @@ python3 server.py [--port 7331] [--host 0.0.0.0]
 Binds `0.0.0.0` by default so it is reachable across the LAN. Threaded, so more
 than one person can use it at once.
 
-Difference from `web.py`: a richer model picker (each option shows cost, a
-one-line strength, and a paragraph on what it is actually good for), plus output
-styles, presets, scanning and the map viewer.
+Difference from `web.py`: a richer model picker (each option shows its cost, and
+the **?** button beside it gives a one-line strength and a paragraph on what the
+model is actually good for), plus output styles, presets, scanning and the map
+viewer. Both pages start light and do not follow the system's dark setting; each
+has a toggle whose choice the browser remembers.
 
 ### HTTP API
 
