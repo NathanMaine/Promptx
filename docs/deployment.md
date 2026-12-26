@@ -5,7 +5,9 @@ device on the LAN (phone, laptop, tablet) with no install anywhere else.
 
 Everything you configure lives in one `.env` file, written like
 [`.env.example`](../.env.example): API keys, local model servers, which
-folders may be scanned. You never edit code to set up a box.
+folders may be scanned. You never edit code to set up a box. Docker Compose and
+systemd load that file; `python3 server.py` run by hand reads only the two API
+keys from it.
 
 Below, `<server>` is your box's hostname or IP address, and `/srv/promptx` is
 wherever you put the repo. Python 3.9 or newer, standard library only: no pip
@@ -128,7 +130,7 @@ repo path):
 
 ```bash
 sudo cp systemd/promptx.service /etc/systemd/system/
-sudo nano /etc/systemd/system/promptx.service   # User=, WorkingDirectory=, ExecStart=
+sudo nano /etc/systemd/system/promptx.service   # User=, Group=, WorkingDirectory=, ExecStart=, ReadWritePaths=
 sudo cp .env /etc/promptx.env && sudo chmod 600 /etc/promptx.env
 sudo systemctl daemon-reload
 sudo systemctl enable --now promptx
@@ -172,8 +174,8 @@ curl -s -o /dev/null -w '%{http_code}\n' http://<server>:7331/
 
 Every release carries a version: `VERSION` at the repo root, shown by
 `promptx --version`, in the page footer, in the startup log line, and at
-`GET /api/version`. Check it after every update; it is the only proof the box
-is running the code you sent.
+`GET /api/version`. Check it after every update; it shows which release the
+box is running.
 
 **Docker:**
 
@@ -184,6 +186,11 @@ docker build --build-arg VERSION="$(cat VERSION)" -t "promptx:$(cat VERSION)" .
 docker compose up -d --no-build
 curl -s localhost:7331/api/version
 ```
+
+`VERSION` changes only at a release. If you build from `main` between releases,
+the tag and `/api/version` still show the last release, and the build takes over
+the old image's tag, so there is nothing to roll back to. Add the commit to the
+tag instead: `"promptx:$(cat VERSION)-$(git rev-parse --short HEAD)"`.
 
 **systemd:**
 
@@ -200,7 +207,7 @@ copy it again before restarting, or the old values stay in effect.
 To restart without a password each time, install
 [`systemd/50-promptx-restart.rules`](../systemd/50-promptx-restart.rules) in
 `/etc/polkit-1/rules.d/` (root-owned, mode 644) with its `subject.user` set to
-the unit's `User=`. It lets that user restart exactly this unit and nothing
+the unit's `User=`. It lets that user start, stop and restart exactly this unit and nothing
 else.
 
 New settings in a release are listed in [CHANGELOG.md](../CHANGELOG.md);
@@ -220,14 +227,18 @@ tagged with the old version. With it, a missing image fails loudly. Keep the
 last two images until you are sure.
 
 **systemd:** `git checkout v0.5.0 -- .` (or the tag you want), then restart.
-The index cache and presets work across versions.
+Presets work across versions. A map scanned by 0.9.2 or earlier shows file names
+only until you rescan the folder; push again for pushed maps.
 
 ---
 
 ## Security
 
-**There is no authentication.** Anyone who can reach the port can spend your
-OpenRouter credits and list your project folder names.
+**There is no authentication.** Anyone who can reach the port can spend your API
+keys (with any model, listed or not), scan folders under the project roots, and
+read or overwrite stored maps and presets. The server does not check where a
+request comes from, so a hostile web page open in a browser on your network may
+be able to do the same.
 
 - LAN only. Do not port-forward it, and do not put it behind a reverse proxy
   without auth. Off the LAN, use a VPN (Tailscale, WireGuard).
@@ -237,7 +248,9 @@ OpenRouter credits and list your project folder names.
 - `chmod 600` the `.env`. On some NAS systems a copy of a file does not keep
   its permissions, so check backups of it too.
 - The indexer skips dot-files such as `.env`, and records only key names from
-  config files, never values.
+  config files, never values. It does send, as written, the first non-heading
+  line of each text or Markdown file and JavaScript or TypeScript `function`
+  signatures, default values included.
 
 ---
 

@@ -1,6 +1,6 @@
 # promptx: complete reference
 
-Three programs share one idea and one system prompt:
+Three programs share one idea, with slightly different system prompts:
 
 | File | Installed as | What it is |
 |---|---|---|
@@ -17,7 +17,9 @@ do not control.
 ## The CLI (`promptx`)
 
 ```
-promptx [-c DIR] [-x] [-m MODEL] [--local] [--copy] [--raw] [--models] REQUEST...
+promptx [-c DIR] [-x] [-m MODEL] [--local] [--copy] [--raw] REQUEST...
+promptx -c DIR --scan [--push] | --snap [REQUEST...] | --check [--no-tests]
+promptx --models | --folders | --version
 ```
 
 | Flag | Effect |
@@ -29,11 +31,12 @@ promptx [-c DIR] [-x] [-m MODEL] [--local] [--copy] [--raw] [--models] REQUEST..
 | `--copy` | Copy the result to the clipboard via `pbcopy` (macOS). |
 | `--raw` | Print the work order with no header or separators. Good for piping. |
 | `--models` | Print the suggested-model table and exit. |
+| `--version` | Print the version and exit. |
 | `--scan` | Build/refresh the structural index for `-c DIR`. Incremental. |
 | `--push` | Also upload that index to the hosted instance (`PROMPTX_HOSTED_URL`). |
 | `--folders` | List indexed folders, with file counts and scan times. |
-| `--snap` | Record `-c DIR`'s state and this work order, for `--check` to compare against. |
-| `--check` | Compare against the last `--snap`. Exits 1 on mismatch. |
+| `--snap` | Record `-c DIR`'s state and this work order, for `--check` to compare against. With no request it reads the work order from the macOS clipboard. |
+| `--check` | Compare against the last `--snap`. Exits 1 on mismatch, 2 when it cannot check. |
 | `--no-tests` | With `--snap`/`--check`, skip running the suite. |
 
 ### Which install sees which filesystem
@@ -47,8 +50,9 @@ install can only see the filesystem of the machine it runs on.**
 | Hosted (`server.py`) | `http://<server>:7331` from any device | folders under the configured project roots on that host |
 
 The hosted UI's project-folder field is not a file picker for your computer:
-it takes an absolute path **on the server**, and rejects anything outside
-the project roots (`PROMPTX_ROOTS`, or `/projects` in Docker). Typing
+it takes an absolute path **on the server**, and reads nothing outside the
+project roots (`PROMPTX_ROOTS`, or `/projects` in Docker). A map already stored
+or pushed for another path can still be used under that path. Typing
 `/Users/you/myproject` into the hosted page will not work, because that path
 does not exist on the server: use **Pick folder on this computer** instead.
 
@@ -58,8 +62,10 @@ argument names, a plain-text start of each top-level docstring's first line
 (at most 160 characters), top-level UPPERCASE names and the last argument of
 `sys.path` calls, with every body replaced by `...`. The server parses that
 with the same code the command line uses, so both build the same map, except
-that a docstring summary can come out shorter. No
-function bodies, assigned values or default argument values are uploaded.
+that a docstring summary can come out shorter. No Python
+function bodies, assigned values or default argument values are uploaded. Other
+files are outlined in the browser, and those outlines carry the first line of a
+text or Markdown file and JavaScript default values.
 `scripts/parity-report.py <folder>` shows how closely the two agree on your
 own code.
 
@@ -84,15 +90,16 @@ That single sentence is what breaks the loop described in the README.
 
 ### What `-c` actually sends
 
-`repo_context()` walks the directory with `rglob`, sorts the results, and sends
-**relative paths only**, no file contents, ever. It caps at 120 files and
-appends `... (truncated)` past that.
+`repo_context()` walks the directory, sorts the results, and sends **relative
+paths only**, no file contents, ever. It caps at 600 files and appends
+`... (truncated)` at that point. (With a `--scan` index, the structural map is
+sent instead.)
 
 Skipped directories: `.git`, `node_modules`, `__pycache__`, `.venv`, `venv`,
 `dist`, `build`, `.next`, `target`, `.mypy_cache`, `.pytest_cache`,
 `.ruff_cache`.
 
-**The 120-file cap is a real limitation on large repos.** Past it, the expander
+**The 600-file cap is a real limitation on large repos.** Past it, the expander
 sees an alphabetical prefix of your tree and nothing else, so it may "notice"
 that a file is missing when it simply got truncated away. On a big monorepo,
 point `-c` at the subdirectory you are working in rather than the root.
@@ -143,15 +150,16 @@ Binds `0.0.0.0` by default so it is reachable across the LAN. Threaded, so more
 than one person can use it at once.
 
 Difference from `web.py`: a richer model picker (each option shows cost, a
-one-line strength, and a paragraph on what it is actually good for), a
-remembered project folder, and expansion history in browser localStorage.
+one-line strength, and a paragraph on what it is actually good for), plus output
+styles, presets, scanning and the map viewer.
 
 ### HTTP API
 
 The page plus a small JSON API: `/api/expand`, `/api/autopilot`, `/api/lint`,
 `/api/guide`, `/api/map`, `/api/presets`, `/api/folders`, `/api/scan`, `/api/index`, `/api/version`.
 
-**`GET /`** → the HTML page. Any other path returns 404.
+**`GET /`** (or `/index.html`) → the HTML page. The other GET routes are `/api/folders`,
+`/api/version` and `/api/presets`; anything else returns 404.
 
 **`POST /api/expand`**
 
@@ -165,15 +173,16 @@ The page plus a small JSON API: `/api/expand`, `/api/autopilot`, `/api/lint`,
 
 Optional since 0.4.0: an `opts` object choosing the output style, for example
 `{"shape": "stages", "small_model": true, "addons": ["loop_guard"], "plain": "strict"}`.
-Keys: `shape` (work_order, stages, single, requirements, fix_writing, image),
+Keys: `shape` (work_order, stages, single, requirements, four_gate,
+fix_writing, image),
 `addons` (verify, cot, plan_wait, test_first, loop_guard, ask_first,
 self_review, alternatives, fact_check), `plain` (off, pragmatic, strict),
 `format` (markdown, xml, plain), `small_model`, `general_vague`, and the text
 fields `role`, `audience`, `exclude`, `examples`, `failure` (2,000 characters
 each). Unknown keys and values are ignored. Omit `opts` for 0.3.0 behavior.
 
-Response is either `{"text": "1. Create ...", "opts": {...}, "version": "0.5.0",
-"lint": [...], "parts": null}` or `{"error": "..."}`. For the chained-stages
+Response is either `{"text": "1. Create ...", "opts": {...}, "version": "0.9.2",
+"lint": [...], "parts": null, "rules_added": false}` or `{"error": "..."}`. For the chained-stages
 shape, `parts` is `{"intro", "stages": [{"n", "title", "text"}], "rules",
 "rules_attached", "tail"}` when the output has at least 2 stage headings.
 
@@ -181,8 +190,11 @@ shape, `parts` is `{"intro", "stages": [{"n", "title", "text"}], "rules",
 `{"text", "mode", "file_count"}` for an indexed folder, or `{"error"}`. Both come
 back as HTTP 200, so check for the `error` key, not the status code.
 
-`model` accepts any id from the `MODELS` table, plus the sentinel `__local__`
-which routes to `PROMPTX_SPARK_URL` instead of OpenRouter.
+`model` is meant to be an id from the `MODELS` table, or `__local__` /
+`__local_vllm__` for your own servers (`PROMPTX_SPARK_URL`,
+`PROMPTX_SPARK_VLLM_URL`). **The server does not check it.** Any other id is
+forwarded as sent (`deepseek-...` to DeepSeek, the rest to OpenRouter), so a
+caller can choose a paid model that is not in the picker.
 
 ```bash
 curl -s http://<server>:7331/api/expand \
@@ -223,11 +235,20 @@ live in `<index dir>/presets.json`; each change first copies the old file to
 addressed to `localhost` or `127.0.0.1`, from its own page or from a tool that
 sends no `Origin` header. Everything below is about the hosted server.
 
-**There is no authentication.** Anyone who can reach the port can spend your
-OpenRouter credits and enumerate your project directory names. Keep it on the
-LAN. Do not port-forward it.
+**There is no authentication.** Anyone who can reach the port can:
 
-`dir` is restricted to paths under the project roots: `PROMPTX_ROOTS`, or
+- spend your API keys, with any model, listed or not;
+- list and scan any folder under the project roots;
+- read every stored map (signatures, docstrings, first lines of text files);
+- overwrite a map, which feeds later work orders, and change presets.
+
+Keep it on the LAN. Do not port-forward it.
+
+**A LAN is not enough on its own.** The server checks none of `Origin`, `Host`
+or `Content-Type`, so a hostile web page open in a browser on your network may
+be able to do all of the above, and with DNS rebinding read the replies.
+
+Disk access through `dir` is limited to the project roots: `PROMPTX_ROOTS`, or
 `/projects` (the Docker mount) when unset, or your home folder if neither
 exists. Keep them narrow: that check is the only thing standing between the
 endpoint and a directory listing of the server.
@@ -246,12 +267,12 @@ Per file, from `promptx_index.py`:
 
 | Kind | Extracted |
 |---|---|
-| Python | imports, class and function signatures (via `ast`, so they are real), first docstring line, module-level `UPPER_CASE` constants |
-| JS / TS | imports and requires, exported functions, classes, arrow consts |
+| Python | imports, class and function signatures (via `ast`; positional-only and keyword-only arguments are left out), first docstring line, module-level `UPPER_CASE` constants |
+| JS / TS | imports and requires, `function` signatures (as written, **default values included**), class names, arrow const names |
 | Markdown / rst / txt | heading outline, first line of body, word count |
 | Go, Rust, Java, C, Ruby, … | top-level `func` / `fn` / `class` / `struct` / `type` declarations |
 | JSON / YAML / TOML / ini | **top-level key names only, never values**, because those hold secrets |
-| anything else | path and size |
+| anything else | name only; the map shows the first 120 such files |
 
 Roughly 50 tokens per file against ~4,000 for full source. A 14-file project
 renders to about 1,700 tokens. The render is capped at 240,000 characters
@@ -265,7 +286,10 @@ survive truncation.
 One JSON file per indexed folder, named by a hash of its absolute path:
 
 - CLI and local UI: `~/.promptx/index/`
-- Hosted server: `/app/.index/` (override with `PROMPTX_INDEX_DIR`)
+- Hosted server: `/app/.index/` in Docker (or wherever `/app` exists), otherwise
+  `.index/` next to `server.py` (override with `PROMPTX_INDEX_DIR`)
+
+Hidden files and folders are not scanned.
 
 A symlinked file is listed by name and never read, wherever it points. A target
 inside the project is mapped under its own name. A map stored by an older version
@@ -283,10 +307,11 @@ machine is used as it is. The hosted page refreshes only when you press Rescan.
 
 ### Two prompts, not one
 
-When an index is present, promptx swaps `SYSTEM` for `SYSTEM_DEEP`, which
-**replaces** the "you can see file NAMES but not file CONTENTS" clause rather
-than appending to it. Both at once is a contradiction, and a model given
-contradictory instructions hedges instead of committing.
+When an index is present, promptx swaps `SYSTEM` for `SYSTEM_DEEP`. In the local
+and hosted pages it **replaces** the "you can see file NAMES but not file
+CONTENTS" clause, because both at once is a contradiction, and a model given
+contradictory instructions hedges instead of committing. The command line's
+`SYSTEM` has no such clause, so there the map rules are appended.
 
 `SYSTEM_DEEP` keeps a narrower honesty rule: it may say which files are
 relevant, what is missing, and what is inconsistent between docs and code, but
@@ -328,7 +353,7 @@ promptx -c . --check                                      # what really happened
 ```
 
 ```
-SPEC NAMED 2 PATH(S)
+SPEC NAMED 2 PATH(S)  (the FILES list, plus files named that are not on LEAVE UNCHANGED)
   [changed]   src/calc.py
   [UNTOUCHED] README.md   <- named in the spec, never changed
 
@@ -340,14 +365,15 @@ UNSPECIFIED (1) - changed but not asked for
   ! tests/test_calc.py
 
 TESTS  (run here, not reported by the agent)
-  before:  1 failed, 1 passed
-  after:   3 passed
+  command: python3 -m pytest -q
+  before:  1 failed, 1 passed in 0.02s
+  after:   3 passed in 0.00s
   -> was failing, now passing
 
 FAIL: 1 specified path(s) never changed; 1 unspecified change(s)
 ```
 
-Exit code is 1 on any mismatch, so it composes:
+Exit code is 1 on any mismatch and 2 when it cannot check, so it composes:
 `promptx -c . --check && git commit -am "done"`.
 
 **Which tests run.** The command is chosen from the files on disk (hidden and
@@ -397,7 +423,10 @@ all of it. Both lists are ignored for an order marked CUT OFF or written as
 chained stages. Chained stages, single reply and the 4-gate build ask for no
 lists.
 
-Without a readable `LEAVE UNCHANGED:` list nothing is excused.
+Nothing is excused unless **both** lists can be read. If `FILES:` is missing, or
+either list is unreadable, every mentioned file counts as work to be done:
+editing a file the order says to leave alone then passes, and leaving it alone
+fails. The SPEC NAMED line says which lists were read.
 
 **Which files are mentioned:** backticked file paths, plus any indexed file whose
 whole name appears in the text. A name that appears only inside a longer path or
@@ -450,7 +479,9 @@ rewrites a file, shows as an unspecified change.
 A bare hidden file such as `.env` or `.gitignore` is allowed to change only when
 the `FILES:` list names it, or the order writes it as a path (`./.env`).
 Mentioning it in the text is not enough, so "Do NOT edit `.env`" is enforced even
-with no lists, and a hand-written "Edit `.env`" with no `FILES:` list fails.
+with no lists, and a hand-written "Edit `.env`" with no `FILES:` list fails. This
+holds for names with no second extension: `.env.local` counts when merely
+mentioned.
 
 **What it still cannot tell you.** If a suite was already green it stays green
 whether the agent worked or slept. Tests prove the code works; the *diff*
@@ -460,16 +491,18 @@ proves the agent did something. Read both.
 
 Every setting is an environment variable (or a line in `.env`; see
 [`.env.example`](../.env.example)). Nothing about a particular network is
-built into the code.
+built into the code. `promptx` and `promptx-web` read the environment only.
+`server.py` gets `.env` through Docker Compose or systemd; run by hand it reads
+just the two API keys from the file.
 
 | Variable | Used by | Default |
 |---|---|---|
-| `OPENROUTER_API_KEY` | all | falls back to OpenCode's auth store, then `.env` |
+| `OPENROUTER_API_KEY` | all | `main.py` and `web.py` fall back to OpenCode's auth store, `server.py` to its `.env` file |
 | `DEEPSEEK_API_KEY` | `server.py` | unset: only needed for the `deepseek-v4-flash` picker option |
 | `PROMPTX_MODEL` | `main.py` | `google/gemini-2.5-flash-lite` |
 | `PROMPTX_LOCAL_URL` | `main.py`, `web.py` | `http://localhost:11434/v1/chat/completions` |
 | `PROMPTX_LOCAL_MODEL` | `main.py`, `web.py` | unset: required for `--local`, names the model your server has loaded |
-| `PROMPTX_LOCAL_THINKING` | `main.py`, `web.py`, `server.py` | `off`: local models answer without thinking. `on`: they think, with a 900 s limit instead of 180 and 8000 output tokens (2400 if the server refuses 8000) |
+| `PROMPTX_LOCAL_THINKING` | `main.py`, `web.py`, `server.py` | `off`: local models are asked not to think. `on`: they think, with a 900 s limit instead of 180 and 8000 output tokens (the normal budget if the server refuses 8000) |
 | `PROMPTX_SPARK_URL` | `server.py` | `http://localhost:11434/v1/chat/completions`: the Ollama slot |
 | `PROMPTX_SPARK_MODEL` | `server.py` | unset: the Ollama slot reports it is not configured |
 | `PROMPTX_SPARK_VLLM_URL` | `server.py` | `http://localhost:8000/v1/chat/completions`: the vLLM slot |
@@ -480,7 +513,7 @@ built into the code.
 | `PROMPTX_MODELS_FILE` | `server.py` | unset: the built-in picker list |
 | `PROMPTX_ENV` | `server.py` | `.env` next to `server.py` |
 | `PROMPTX_PROJECTS_DIR`, `PROMPTX_UID`, `PROMPTX_GID` | `docker-compose.yml` | `./projects`, `1000`, `1000` |
-| `PROMPTX_INDEX_DIR` | all | `~/.promptx/index` locally, `/app/.index` hosted |
+| `PROMPTX_INDEX_DIR` | all | `~/.promptx/index` for `main.py` and `web.py`; `/app/.index` for `server.py` in Docker, else `.index` next to it |
 | `PROMPTX_MAX_FILES` | indexer | `2000`: files recorded in a `--scan` index |
 | `PROMPTX_MAX_RENDER_CHARS` | indexer | `240000`: rendered map size (~60K tokens) |
 | `PROMPTX_HOSTED_URL` | `main.py` (`--push`) | `http://localhost:7331` |
@@ -495,7 +528,7 @@ Set both if you are configuring a box that runs all three.
 2. `~/.local/share/opencode/auth.json`, key `openrouter.key` (`main.py`, `web.py`)
 3. The `.env` file at `PROMPTX_ENV`, parsed as `KEY=value` lines (`server.py`)
 
-If none of those turn up a key, you get an error naming all three options.
+`main.py` and `web.py` use 1 then 2; `server.py` uses 1 then 3.
 The key is never logged, never echoed, and never included in an error message.
 
 `server.py` knows one more key: `DEEPSEEK_API_KEY` (environment or the same
@@ -511,16 +544,18 @@ Not configurable without editing the source, but worth knowing:
 
 | Parameter | Value | Why |
 |---|---|---|
-| `temperature` | `0.3` | Low. You want a consistent format, not creative variety. |
-| `max_tokens` | `2400` | The system prompt asks for under 250 words; 2400 leaves headroom for deep-map work orders without inviting an essay. A `length` finish reason appends an explicit cut-off warning. Reasoning models (`deepseek-v4-flash`) get 6,000, because a thinking model can spend the whole 2,400 budget before it emits anything. A local model with `PROMPTX_LOCAL_THINKING=on` gets 8,000, or 2,400 if the server refuses that. |
+| `temperature` | `0.3` | Low. You want a consistent format, not creative variety. Autopilot uses `0`. |
+| `max_tokens` | `2400` | The system prompt asks for under 250 words; 2400 leaves headroom for deep-map work orders without inviting an essay. The hosted page asks for 4,000 when any output option is changed from the default; Autopilot asks for 600. A `length` finish reason appends an explicit cut-off warning. Reasoning models (`deepseek-v4-flash`) get 6,000, because a thinking model can spend the whole 2,400 budget before it emits anything. A local model with `PROMPTX_LOCAL_THINKING=on` gets 8,000, or the normal budget if the server refuses that. |
 | `timeout` | 180s | Generous: a cold model on a loaded local box can be slow. 900s for a local model with `PROMPTX_LOCAL_THINKING=on`. |
 
-`HTTP-Referer` and `X-Title` headers are sent to OpenRouter for attribution.
-They are cosmetic and appear on your OpenRouter activity page.
+`HTTP-Referer` and `X-Title` headers are sent for attribution and appear on your
+OpenRouter activity page. The command line sends the author's GitHub profile
+address as the referrer, the local page `http://localhost`, and the hosted page only
+`PROMPTX_HOME_URL`, when set.
 
 ### Reasoning-trace stripping
 
-Some models emit `<think>...</think>` regardless of instructions. Both clients
+Some models emit `<think>...</think>` regardless of instructions. All three
 split on `</think>` and `</thinking>` and keep only what follows the **last**
 marker. Local models are asked not to think unless `PROMPTX_LOCAL_THINKING=on`,
 but not every server honors that (LM Studio may ignore it for some models), and
@@ -532,7 +567,7 @@ a trace would otherwise be pasted into your coding agent as part of the spec.
 
 | What you see | What happened |
 |---|---|
-| `no OpenRouter key found` | None of the three key sources had one. Use `--local` or set the env var. |
+| `no OpenRouter key found` | No key where that program looks. Use `--local` or set the env var. |
 | `HTTP 401` | Key is wrong or revoked. |
 | `HTTP 402` | OpenRouter credits exhausted. |
 | `HTTP 429` | Rate limited, usually the `:free` model. Switch models or wait. |
@@ -563,8 +598,8 @@ for m in json.load(sys.stdin)["data"]:
   `PROMPTX_MAX_FILES` and `PROMPTX_MAX_RENDER_CHARS` for bigger). Large repos
   get truncated alphabetically; point `-c` at a subdirectory.
 - **Names, not contents, unless you `--scan`.** Without an index it cannot
-  review code it has never read, and the system prompt tells it to say so
-  rather than invent findings. With an index it sees signatures and docstrings,
+  review code it has never read. The local and hosted pages tell the model not to
+  invent findings; the command line's prompt does not. With an index it sees signatures and docstrings,
   but still not function bodies, so it will name the file to read instead of
   guessing what the body does.
 - **One interpretation, confidently.** Ambiguity in, a decisive guess out. Read

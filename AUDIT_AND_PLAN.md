@@ -1,5 +1,9 @@
 # promptx audit and remediation plan
 
+**Historical record of 2026-12-23.** Statuses below are as of that day; some
+items have been fixed since. See [CHANGELOG.md](CHANGELOG.md) for what changed
+and [docs/FIELD-NOTES.md](docs/FIELD-NOTES.md) for the main open problems.
+
 Two runs, both 2026-12-23. Run 1 started at `a95dadd` (0.9.2) and is merged (PR #7).
 Run 2 started at `0246fef` on branch `audit/remediation-2026-12-23-run2`.
 

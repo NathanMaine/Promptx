@@ -111,7 +111,8 @@ generate and it targets the specific failure mode of the specific task.
 
 Long prompts dilute. Every extra sentence competes with the instructions that
 matter, and a spec longer than the code it describes gets skimmed by the model
-and by you. Density is the goal, not completeness.
+and by you. Density is the goal, not completeness. The same rule tells the model
+never to write an em dash; it usually complies.
 
 ### 7. Output only the work order
 
@@ -124,6 +125,9 @@ try to make sense of it. Everything in the output must be executable.
 ---
 
 ## The rule added later: the honesty clause
+
+This clause is in the prompt of the local and hosted pages. The command line's
+prompt does not carry it.
 
 > *You can see file NAMES but not file CONTENTS. If the task requires reading
 > code to answer (an audit, a review, "what does X do"), do NOT invent findings.
@@ -141,9 +145,10 @@ Two distinct problems, and the clause addresses the more dangerous one:
 - **Hallucinated findings:** it was one step from asserting things about code
   it had never seen.
 
-The clause fixes the second. The first is unfixable from inside the prompt: a
-one-shot rewriter cannot ask a clarifying question. That is what the **Try
-again** button is for, and why the README says read the output before you run it.
+The clause fixes the second. A one-shot rewriter cannot ask a clarifying
+question, but it can say what it assumed: rule 5b asks an ambiguous request to
+start with a `READ AS:` line naming the reading chosen. If it is the wrong one,
+reword and press **Try again**.
 
 **The practical rule: use promptx for BUILD tasks, not INVESTIGATE tasks.** Your
 coding agent can open files. promptx cannot. Ask the one that can.
@@ -160,16 +165,15 @@ zero makes the phrasing stilted without making the structure more reliable.
 
 ## What still does not work
 
-**Ambiguity resolution.** promptx commits to one reading, confidently, with no
-signal that it chose. A version that surfaced *"this could mean test coverage or
-feature coverage; which?"* would be strictly better, and it does not exist yet.
+**Ambiguity resolution.** promptx says which reading it chose (`READ AS:`), but
+it does not stop to ask. Whether the line appears is up to the model.
 
-**Contents.** Everything here is inference from filenames. Sending file contents
-would fix the audit case and cost real tokens, and the tradeoff has not been made.
+**Contents.** Code bodies are not sent. `--scan` adds signatures, docstrings,
+headings and the first line of each text file, which still cannot answer what a
+function does.
 
-**The 120-file cap.** Past it the tree is truncated alphabetically, so the
+**The 600-file cap.** Past it the tree is truncated alphabetically, so the
 expander may "notice" a missing file that was simply cut off. On large repos,
 point `-c` at a subdirectory.
 
-Improvements welcome: the system prompt is the whole product, and it is
-fourteen lines.
+Improvements welcome: the system prompt is short enough to read in one sitting.

@@ -38,13 +38,13 @@ billing and rate limits stay independent.
 | Model | Cost/M in | Character |
 |---|---|---|
 | `google/gemini-2.5-flash-lite` | $0.10 | **Default.** Fast, clean numbered steps, never leaks traces. Best all-rounder. |
-| `qwen/qwen3.7-flash` | $0.03 | Cheapest paid, 1M context. Formatting slightly less tidy. |
+| `qwen/qwen3.7-flash` | $0.03 | Cheap, 1M context. Formatting slightly less tidy. |
 | `qwen/qwen3.8-max` | $2 (out: $6) | Flagship Qwen, 1M context. For huge scanned maps where the cheap tier drops structure. |
 | `deepseek-v4-flash` | $0.14 (out: $0.28) | DeepSeek direct, 1M-context reasoning model. The sanctioned exception, below. Hosted picker only. |
-| `meta-llama/llama-3.1-8b-instruct` | $0.05 | Rigid. Follows the template, adds nothing. Weakest at inferring what you left out. |
-| `inclusionai/ling-3.0-flash:free` | free | Fine for the task; rate limits bite under real use. |
+| `meta-llama/llama-3.1-8b-instruct` | $0.02 | Rigid. Follows the template, adds nothing. Weakest at inferring what you left out. |
+| `inclusionai/ling-3.0-flash:free` | was free | OpenRouter returned "Not Found" for this id on 2026-12-26. It is still in the picker. |
 | `anthropic/claude-haiku-4.5` | ~$1 | Best at catching what you did *not* say. |
-| local (`--local`) | free | Your hardware. Verbose, thinking off unless you turn it on, nothing leaves the building. |
+| local (`--local`) | free | Your hardware. Verbose, asked not to think unless you turn it on, nothing leaves the building. |
 
 ## Picking one
 
@@ -80,7 +80,8 @@ it formatted as steps. It will not editorialize. It also will not save you.
 
 With `-c`, you are sending up to 600 relative paths, call it 7,500 tokens for a
 large project. At $0.10/M that is $0.00075 per expansion. Roughly thirteen
-hundred expansions per dollar.
+hundred expansions per dollar. An indexed project sends its map instead, up to
+240,000 characters (about 60K tokens), which costs about eight times as much.
 
 Do not optimize this. Use `-c` every time.
 
@@ -97,11 +98,13 @@ curl -s https://openrouter.ai/api/v1/models \
 ```
 
 Live pricing: [openrouter.ai/models](https://openrouter.ai/models). The numbers
-in this file were accurate when written and will drift.
+in this file were accurate when written and will drift. The OpenRouter ids above
+were checked on 2026-12-26; the picker's labels in the code may lag: they
+still call Ling free and price Llama at $0.05.
 
 ## Adding a model to the picker
 
-Edit the `MODELS` list at the top of `server.py` or `web.py`:
+Edit the `MODELS` list at the top of `server.py`:
 
 ```python
 ("provider/model-id", "Display Name", "$X/M",
@@ -109,5 +112,6 @@ Edit the `MODELS` list at the top of `server.py` or `web.py`:
  "A paragraph on what this is actually good for, shown under the picker.")
 ```
 
-`main.py` has a simpler `SUGGESTED` list of `(id, description)` pairs used only
+`web.py` has its own `MODELS` list of `(id, label)` pairs, and `main.py` a
+`SUGGESTED` list of `(id, description)` pairs used only
 by `--models`; `-m` accepts any id whether or not it is listed.

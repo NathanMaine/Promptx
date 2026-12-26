@@ -58,7 +58,8 @@ a local vLLM model is configured, and it never calls a paid API.
 
 Each example below is one real run of Qwen3.8 Flash-Next on a
 demo to-do app, December 2026, trimmed for length, with dashes replaced by
-colons.
+colons. They predate the `FILES:` and `LEAVE UNCHANGED:` lists that a work
+order now carries.
 
 ![Step 2 of the hosted page with the 4-gate build style and Loop guard selected, and the panel explaining what the combination does](docs/img/promptx-styles.png)
 
@@ -269,6 +270,19 @@ good at execution and weak at inference, runs it.
 
 ## What's new
 
+### On `main`, not yet released
+
+`VERSION` still says 0.9.2. Details are in the Unreleased section of
+[CHANGELOG.md](CHANGELOG.md).
+
+- `--check` runs your tests in folders that were never scanned, watches hidden
+  files and hand-written config folders, and fails finished work less often over
+  routes, code names and run commands.
+- Work orders list the files to change and the files to leave alone.
+- Scans never read through a symlinked file.
+- Local models are asked not to think unless `PROMPTX_LOCAL_THINKING=on`.
+- The local page refuses requests from other web pages.
+
 ### 0.9.0: Autopilot
 
 Type a request and press **Autopilot**: the local model you already run
@@ -339,11 +353,11 @@ cd promptx
 That puts `promptx` and `promptx-web` in `~/bin` and makes sure `~/bin` is on
 your `PATH`.
 
-**API key.** promptx reads `OPENROUTER_API_KEY` from the environment, and falls
-back to OpenCode's auth store at `~/.local/share/opencode/auth.json` if you
-already use OpenRouter there. Copy `.env.example` to `.env` if you'd rather set
-it explicitly. Get a key at [openrouter.ai](https://openrouter.ai). The local
-options need no key.
+**API key.** `promptx` and `promptx-web` read `OPENROUTER_API_KEY` from the
+environment (`export OPENROUTER_API_KEY=...`), and fall back to OpenCode's auth
+store at `~/.local/share/opencode/auth.json` if you already use OpenRouter
+there. They do not read `.env`; that file is for the hosted page. Get a key at
+[openrouter.ai](https://openrouter.ai). The local options need no key.
 
 No dependencies: Python 3.9+ standard library only, on purpose. It should run
 on a NAS with no pip.
@@ -352,7 +366,10 @@ on a NAS with no pip.
 
 ## Configure it
 
-All settings live in one `.env` file. Start from the template:
+The hosted page takes its settings from one `.env` file, which Docker Compose
+loads (with systemd, copy it to `/etc/promptx.env`). `python3 server.py` run by
+hand reads only the two API keys from it. `promptx` and `promptx-web` never read
+`.env`: export what they need in your shell. Start from the template:
 
 ```bash
 cp .env.example .env
@@ -427,6 +444,11 @@ any OpenAI-compatible endpoint through environment variables.
 image tag is the version, so update and rollback are a tag change) and a
 systemd unit, because `nohup` does not survive a reboot.
 
+**The hosted page has no login.** Anyone who can reach it can spend your API
+keys and read or overwrite its project maps, and a hostile web page open in a
+browser on your network may be able to as well. Read
+[Security](docs/documentation.md#security) before running it.
+
 ---
 
 ## Output styles (hosted page)
@@ -478,7 +500,10 @@ last time. These go into your message, never into the system prompt.
 
 **Guarantees in code, not by sampling.** If Loop guard is on and the model
 leaves the stop rules out, promptx adds the standard ones and says so. For an
-indexed folder, a Work order always ends with a verification section.
+indexed folder, promptx appends a verification section to a Work order that
+lacks one. It judges that by words ("verif" plus "verbatim", "exactly as
+printed" or "do not summarize") anywhere in the text, so an order that merely
+uses them gets none.
 
 **Vague-word lint.** Deterministic, no model call. Chips under your request
 flag words that hide the real ask ("fast", "simple", "easy"), and chips under
@@ -505,7 +530,9 @@ actually says:
 > read the actual content of existing docs and code to know what is outdated. I
 > cannot see file contents, only names."*
 
-That refusal is right, and `--scan` fixes it:
+That refusal is right, and `--scan` fixes it. (Do not count on it from the
+command line: only the local and hosted pages tell the model not to invent
+findings.)
 
 ```bash
 promptx -c . --scan          # build the map (incremental: only changed files)
@@ -521,16 +548,17 @@ signatures, and docstrings. Per document: the heading outline. That is about
 thousand tokens.
 
 The map holds **2,000 files by default** and renders up to about 60K tokens.
-For bigger projects, raise both limits (`PROMPTX_MAX_FILES=5000
-PROMPTX_MAX_RENDER_CHARS=500000 promptx -c . --scan`) and pair the result with
-a 1M-context expander such as `qwen3.8-max`.
+For bigger projects, `export PROMPTX_MAX_FILES=5000
+PROMPTX_MAX_RENDER_CHARS=500000` before `--scan` and keep them set: the render
+limit applies each time the map is used, and the hosted server needs its own.
+Pair the result with a 1M-context expander such as `qwen3.8-max`.
 
 The map is cached as JSON under `~/.promptx/index/`. Re-running `--scan` after
 editing two files re-reads two files; everything else is matched by size and
 modification time and reused.
 
 ```bash
-promptx --folders            # what's indexed, how many files, how long ago
+promptx --folders            # what's indexed, how many files, when scanned
 promptx -c . --scan --push   # also upload the map to the hosted instance
 ```
 
@@ -550,8 +578,11 @@ locally, where the files are, and uploads **only the map**. The hosted page
 then lists that folder and can expand against it from any device, including
 ones that have no access to those files at all.
 
-What travels: signatures, docstrings, headings, and config *key names*. Not
-file bodies, and not config values.
+What travels: file paths, imports, signatures, docstring summaries, headings,
+and config *key names*. Not code bodies, and not config values. **Two things go
+as written**, so keep secrets out of them: the first non-heading line of each
+text or Markdown file (up to 160 characters), and JavaScript or TypeScript
+`function` signatures, default values included.
 
 ---
 
@@ -570,23 +601,38 @@ SPEC NAMED 2 PATH(S)  (the FILES list, plus files named that are not on LEAVE UN
   [changed]   src/calc.py
   [UNTOUCHED] README.md   <- named in the spec, never changed
 
+ACTUAL CHANGES (2)
+  [modified]  src/calc.py
+  [modified]  tests/test_calc.py
+
 UNSPECIFIED (1) - changed but not asked for
   ! tests/test_calc.py
 
 TESTS  (run here, not reported by the agent)
-  before:  1 failed, 1 passed
-  after:   3 passed
+  command: python3 -m pytest -q
+  before:  1 failed, 1 passed in 0.02s
+  after:   3 passed in 0.00s
+  -> was failing, now passing
 
 FAIL: 1 specified path(s) never changed; 1 unspecified change(s)
 ```
 
 promptx runs the tests itself, on your machine; the agent's pasted output is
-never consulted. Exit code 1 on any mismatch, so it composes:
-`promptx -c . --check && git commit -am "done"`.
+never consulted. Exit code 1 on any mismatch and 2 when it cannot check (no
+snapshot), so it composes: `promptx -c . --check && git commit -am "done"`.
+With no test command to run, the best verdict is `OK (unproven)`.
+
+Build output and installed packages (`build/`, `dist/`, `node_modules/` and the
+like) are not judged unless the work order names the file. The report names
+those folders on a `NOT WATCHED` line.
 
 A file on the work order's `LEAVE UNCHANGED:` list, and not on its `FILES:`
-list, is not demanded, and editing it fails the check. A file the model forgot to
-put on `FILES:` can end up there, so read the NOT REQUIRED list. See the
+list, is not demanded, and editing it fails the check. That holds only when
+**both** lists are readable. If `FILES:` is missing or either list is
+unreadable, nothing is excused, and editing a file the order says to leave alone
+can pass. A file the model
+forgot to put on `FILES:` can end up on `LEAVE UNCHANGED:`, so read the NOT
+REQUIRED list. See the
 [documentation](docs/documentation.md) for the exact rule.
 
 ---
@@ -599,7 +645,7 @@ where the payoff is.
 
 **For investigate tasks (audits, code review, "what does this module actually
 do"), index the folder first.** Without an index promptx sees only file names
-and will correctly refuse. With one it becomes a good *planner*: asked to audit
+and cannot answer. With one it becomes a good *planner*: asked to audit
 this project for security problems, it named `safe_root()` (path traversal),
 `store_index()` (what it accepts and writes) and `scan()` (symlink handling),
 with what to check in each. It still will not tell you whether `safe_root()`
@@ -607,8 +653,8 @@ has a bug; that needs the function body, so it tells the agent to read that
 file rather than inventing a finding.
 
 **For small local models, use Chained stages with the small model switch.**
-One file per stage, a check you can do by hand, and the stop rules in every
-stage.
+One file per stage and a check you can do by hand. Add Loop guard to put the
+stop rules in every stage.
 
 **Skip it when you're already specific.** "Fix the typo on line 42 of
 `utils.py`" does not need expanding, and promptx will pad it if you insist.
@@ -626,11 +672,11 @@ tokens, fast, and it never leaks reasoning traces into the output.
 | Model | Cost | What it's good for |
 |---|---|---|
 | `google/gemini-2.5-flash-lite` | $0.10/M | The default. Balanced and clean. |
-| `qwen/qwen3.7-flash` | $0.03/M | Cheapest paid option, 1M context: good for very large project trees. |
+| `qwen/qwen3.7-flash` | $0.03/M | Cheap, with 1M context: good for very large project trees. |
 | `qwen/qwen3.8-max` | $2/M in, $6/M out | Flagship Qwen, 1M context: for huge scanned maps where the cheap tier drops structure. |
 | `deepseek-v4-flash` | $0.14/M in, $0.28/M out | DeepSeek direct (hosted page): 1M-context reasoning model with its own key and a bigger token budget. |
-| `meta-llama/llama-3.1-8b-instruct` | $0.05/M | Rigid and literal. Use when you already know exactly what you want. |
-| `inclusionai/ling-3.0-flash:free` | free | Rate limited, but fine for occasional use. |
+| `meta-llama/llama-3.1-8b-instruct` | $0.02/M | Rigid and literal. Use when you already know exactly what you want. |
+| `inclusionai/ling-3.0-flash:free` | was free | OpenRouter returned "Not Found" for this id on 2026-12-26. It is still in the picker. |
 | `anthropic/claude-haiku-4.5` | ~$1/M | Catches the things you did *not* say. Worth the money on a gnarly refactor. |
 | `--local` / local engines | free | Your own GPU, private and free. The hosted page splits this into a vLLM slot and an Ollama slot. `<think>` traces are stripped. |
 
@@ -649,8 +695,8 @@ Asked to "review the platform end to end and make sure there is 100% coverage,"
 it picked *test* coverage and produced a spec for writing a test file. That's a
 defensible reading. It may not have been the intended one.
 
-When a request has more than one reasonable reading, the output starts with a
-`READ AS:` line naming the one it chose, so a wrong guess costs you a second.
+When a request has more than one reasonable reading, the model is told to start
+with a `READ AS:` line naming the one it chose, so a wrong guess costs you a second.
 Reword and press **Try again** before pasting. A bad spec you catch in ten
 seconds beats a wrong implementation you catch in an hour.
 
@@ -709,6 +755,6 @@ Open an issue. The [bug template](.github/ISSUE_TEMPLATE/bug_report.md) asks
 for the two things that matter most: the output verbatim, and whether the
 folder was indexed.
 
-[docs/FIELD-NOTES.md](docs/FIELD-NOTES.md) lists every bug found so far with
-its diagnosis, plus the problems still open. Worth a look before filing, and
+[docs/FIELD-NOTES.md](docs/FIELD-NOTES.md) lists the bugs found in real use
+with their diagnosis, plus the main problems still open. Worth a look before filing, and
 the open ones are the best place to contribute.

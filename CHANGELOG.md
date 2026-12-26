@@ -13,6 +13,14 @@ Notable changes. Bug detail (symptom, diagnosis, fix) lives in
   version shows file names only until it is scanned again: `--scan`, or Rescan
   in the hosted page. A map pushed to a hosted instance is not cleaned: run
   `--push` again.
+- The local page (`promptx-web`) accepts only `localhost` and `127.0.0.1`, and
+  only its own origin, so another web page cannot use your API key through it.
+
+### Documentation
+- Brought the docs into line with the code. They now say which programs read
+  `.env`, what a scan uploads as written, what the hosted server leaves
+  unprotected, when `--check` excuses nothing, and that OpenRouter returned
+  "Not Found" for `inclusionai/ling-3.0-flash:free` on 2026-12-26.
 
 ### Changed
 - Work orders now carry two lists: `FILES:` (files to create, change or delete,
@@ -26,7 +34,7 @@ Notable changes. Bug detail (symptom, diagnosis, fix) lives in
 - Local models no longer think unless `PROMPTX_LOCAL_THINKING=on`. Unset used to
   mean "the model decides". The setting now applies to `--local` and the local
   page too, not only the hosted page. `on` waits 900 s and asks for 8000
-  output tokens, falling back to 2400 if the server refuses. Run `install.sh` again to get the new `promptx_local.py`.
+  output tokens, falling back to the normal budget if the server refuses. Run `install.sh` again to get the new `promptx_local.py`.
 
 ### Fixed
 - `--check` ran no tests in a folder that had not been scanned, and exited 0
@@ -51,7 +59,8 @@ Notable changes. Bug detail (symptom, diagnosis, fix) lives in
 - `--check` failed finished work over routes, MIME types, code names such as
   `os.path.join`, commands such as `python3 scripts/seed.py`, and an indexed file
   name found inside a longer word. These are no longer required files; the report
-  lists the ones it did not count. A new extensionless file in a new folder is
+  lists the ones it did not count. A route or
+  code name that ends in a file extension still counts. A new extensionless file in a new folder is
   no longer required unless `FILES:` lists it.
 - `--snap` hung on a named pipe in the folder.
 - `--snap` refuses a folder that does not exist.
@@ -63,17 +72,13 @@ Notable changes. Bug detail (symptom, diagnosis, fix) lives in
 - `--check` failed finished work when the order mentioned a test or inspection
   command such as `python3 -m pytest tests/`, a folder, a path with a line
   number or test name, or a dot-folder path. It also required `api.py` when the
-  order named `tests/test_api.py`. Other commands containing `/` still count.
+  order named `tests/test_api.py`.
 - After one `--scan`, the command line and local page kept sending that map.
   It is now refreshed before use.
 - The folder list showed snapshots and saved presets as folders, and after
   `--snap` the hosted picker showed the project with 0 files.
 - `-x` ran `opencode` in the current folder, not the `-c` folder, and exited 0
   when it failed.
-
-### Security
-- The local page (`promptx-web`) accepts only `localhost` and `127.0.0.1`, and
-  only its own origin, so another web page cannot use your API key through it.
 
 ## 0.9.2 - 2026-12-05
 
