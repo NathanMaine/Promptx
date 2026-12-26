@@ -410,16 +410,27 @@ A recorded work order with no readable `FILES:` list, followed by no change in a
 watched file, fails when it names none, even if the work was done in an unwatched
 one. Read the SPEC NAMED list before trusting a verdict.
 
-**Which files are watched.** An edit nobody asked for shows as UNSPECIFIED, hidden
-files and folders included (`.env`, `.gitignore`, `.github/`, `.vscode/`). Left
-out, because they change whenever something runs: version control data,
-`node_modules/`, virtual environments, caches such as `__pycache__/` and
-`.pytest_cache/`, `.idea/`, and files like `.DS_Store`, `.coverage`, editor swap
-files and aider's history. Build and install folders (`build/`, `dist/`,
-`target/`, `coverage/`, `vendor/`, `env/` and similar) are watched only where git
-tracks files in them; the others are printed as NOT WATCHED. A file the work
-order names is watched wherever it is. So an edit inside `node_modules/`, a
-virtual environment or an untracked `build/` is not seen unless the order names it.
+**Which files are watched.** An edit nobody asked for shows as UNSPECIFIED.
+Watched: every file in an ordinary folder (`vendor/` included), hidden files such
+as `.env` and `.gitignore`, and the hidden folders that hold hand-written config:
+`.github/`, `.gitlab/`, `.circleci/`, `.buildkite/`, `.husky/`, `.devcontainer/`,
+`.vscode/`, `.claude/`, `.cursor/`, `.cargo/`, `.config/`, `.mvn/`, `.storybook/`
+and `.changeset/`.
+
+Not judged, because builds, installs and tools write there: `build/`, `dist/`,
+`target/`, `.next/`, `coverage/`, `node_modules/`, `site-packages/`, `Pods/`,
+`DerivedData/`, virtual environments, a Composer `vendor/`, `vendor/bundle/`,
+`.husky/_/`, `.claude/worktrees/`, every other hidden folder, version control
+data and Python caches. The report names those folders on a NOT WATCHED line
+(version control data and Python caches aside). So an edit to a committed
+`dist/` or inside `node_modules/` is **not** caught unless the order names the
+file. A few files that tools rewrite are ignored too, such as `.DS_Store`,
+`.coverage`, editor swap files and aider's history. A file the work order names
+is watched wherever it is.
+
+A tool that writes a hidden file into the project, or edits a watched config
+(for example `.claude/settings.local.json` after you approve a permission), shows
+as an unspecified change.
 
 **What it still cannot tell you.** If a suite was already green it stays green
 whether the agent worked or slept. Tests prove the code works; the *diff*

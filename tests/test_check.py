@@ -10,7 +10,6 @@ import json
 import os
 import pathlib
 import shutil
-import subprocess
 import sys
 import tempfile
 import threading
@@ -152,10 +151,6 @@ class WatchedFiles(CheckCase):
             self.write(rel, "changed by the agent\n")
         return self.cli("-c", str(self.proj), "--check", "--no-tests")
 
-    def git(self, *args):
-        subprocess.run(["git", "-C", str(self.proj), *args], check=True,
-                       capture_output=True)
-
     def test_hidden_files_and_folders(self):
         rels = (".env", ".gitignore", ".github/workflows/ci.yml", ".vscode/tasks.json")
         for rel in rels:
@@ -166,59 +161,65 @@ class WatchedFiles(CheckCase):
         for rel in (*rels, ".github/workflows/new.yml"):
             self.assertIn("! " + rel, out)
 
-    @unittest.skipUnless(shutil.which("git"), "git is not installed")
-    def test_build_and_vendor_folders_that_git_tracks(self):
-        self.write("vendor/lib.py", "a\n")
-        self.write("web/build/gen.py", "a\n")
-        self.git("init", "-q")
-        self.git("add", "-A")
+    def test_vendored_source_is_watched(self):
+        self.write("vendor/lib.go", "a\n")
         self.snap()
-        code, out = self.check("vendor/lib.py", "vendor/new.py", "web/build/gen.py")
+        code, out = self.check("vendor/lib.go", "vendor/new.go")
         self.assertEqual(code, 1, out)
-        for rel in ("vendor/lib.py", "vendor/new.py", "web/build/gen.py"):
-            self.assertIn("! " + rel, out)
-        self.assertNotIn("NOT WATCHED", out)
+        self.assertIn("! vendor/lib.go", out)
+        self.assertIn("! vendor/new.go", out)
 
-    @unittest.skipUnless(shutil.which("git"), "git is not installed")
-    def test_untracking_a_file_does_not_hide_an_edit_to_it(self):
-        self.write("vendor/lib.py", "a\n")
-        self.git("init", "-q")
-        self.git("add", "-A")
+    def test_what_builds_and_installs_write_is_named_not_judged(self):
+        rels = ("build/out.py", "web/dist/b.js", "node_modules/p/i.js",
+                "php/vendor/pkg/a.php", "vendor/bundle/gem.rb")
+        for rel in (*rels, "php/vendor/composer/installed.json"):
+            self.write(rel, "a\n")
         self.snap()
-        self.git("rm", "-q", "--cached", "vendor/lib.py")
-        code, out = self.check("vendor/lib.py")
-        self.assertIn("[modified]  vendor/lib.py", out)
-
-    @unittest.skipUnless(shutil.which("git"), "git is not installed")
-    def test_build_output_git_does_not_track_is_skipped_and_named(self):
-        self.write(".gitignore", "dist/\n")
-        self.git("init", "-q")
-        self.git("add", "-A")
-        self.write("dist/old.js", "a\n")
-        self.snap()
-        code, out = self.check("dist/old.js", "dist/new.js", "coverage/lcov.info")
+        code, out = self.check(*rels)
         self.assertEqual(code, 0, out)
-        self.assertIn("NOT WATCHED: coverage/, dist/", out)
+        for folder in ("build/", "web/dist/", "node_modules/", "php/vendor/",
+                       "vendor/bundle/"):
+            self.assertIn(folder, out.split("NOT WATCHED:")[1])
 
-    @unittest.skipUnless(shutil.which("git"), "git is not installed")
-    def test_a_folder_holding_only_a_nested_repository_is_named(self):
-        self.write("vendor/sub/lib.py", "a\n")
-        who = ("-c", "user.name=t", "-c", "user.email=t@example.com")
-        self.git("init", "-q")
-        self.git("-C", "vendor/sub", "init", "-q")
-        self.git("-C", "vendor/sub", "add", "-A")
-        self.git("-C", "vendor/sub", *who, "commit", "-qm", "x", "--no-gpg-sign")
-        self.git("add", "-A")
+    def test_a_deleted_build_folder_is_still_named(self):
+        self.write("dist/b.js", "a\n")
         self.snap()
-        code, out = self.check("vendor/sub/lib.py")
-        self.assertIn("NOT WATCHED: vendor/", out)
+        shutil.rmtree(self.proj / "dist")
+        code, out = self.check()
+        self.assertIn("NOT WATCHED: dist/", out)
 
-    def test_without_git_build_folders_are_skipped_and_named(self):
-        self.write("build/out.py", "a\n")
+    def test_tool_folders_are_not_judged_but_are_named(self):
+        self.write(".husky/pre-commit", "a\n")
+        self.write(".claude/settings.json", "a\n")
         self.snap()
-        code, out = self.check("build/out.py")
+        code, out = self.check(".claude/worktrees/f/a.py", ".husky/_/husky.sh",
+                               ".worktrees/f/a.py", ".history/a.py", ".build/x",
+                               ".dart_tool/x", ".jj/op")
         self.assertEqual(code, 0, out)
-        self.assertIn("NOT WATCHED: build/", out)
+        for folder in (".claude/worktrees/", ".husky/_/", ".worktrees/", ".build/"):
+            self.assertIn(folder, out.split("NOT WATCHED:")[1])
+
+    def test_a_marker_file_cannot_switch_off_a_config_folder(self):
+        self.snap()
+        code, out = self.check(".github/pyvenv.cfg", ".github/workflows/evil.yml")
+        self.assertEqual(code, 1, out)
+        self.assertIn("! .github/workflows/evil.yml", out)
+
+    def test_only_a_real_virtual_environment_is_skipped(self):
+        self.write("venv/pyvenv.cfg", "a\n")
+        self.snap()
+        code, out = self.check("venv/lib/site.py")
+        self.assertEqual(code, 0, out)
+        code, out = self.check("src/venv/evil.py")
+        self.assertEqual(code, 1, out)
+        self.assertIn("! src/venv/evil.py", out)
+
+    def test_a_long_list_of_skipped_folders_is_cut_short(self):
+        for i in range(14):
+            self.write(f"p{i:02}/dist/b.js", "a\n")
+        self.snap()
+        code, out = self.check()
+        self.assertIn("and 4 more", out)
 
     def test_what_tools_write_as_they_run_is_not_a_change(self):
         self.write(".coverage", "a\n")
@@ -227,7 +228,9 @@ class WatchedFiles(CheckCase):
             ".coverage", ".coverage.host.1", ".DS_Store", ".eslintcache",
             ".aider.chat.history.md", ".aider.tags.cache.v4/tags", ".app.py.swp",
             ".pytest_cache/v/lastfailed", ".mypy_cache/x", ".cache/x", ".idea/workspace.xml",
-            "__pycache__/a.pyc", "node_modules/p/i.js", ".venv/x.py", ".env-3.12/pyvenv.cfg")
+            "__pycache__/a.pyc", "node_modules/p/i.js", ".venv/x.py", ".env-3.12/pyvenv.cfg",
+            "._app.py", ".app.py.swx", ".dmypy.json", ".testmondata", ".rspec_status",
+            ".phpunit.result.cache")
         self.assertEqual(code, 0, out)
 
     def test_hidden_and_vendored_tests_do_not_choose_the_test_command(self):
