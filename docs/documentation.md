@@ -350,8 +350,8 @@ FAIL: 1 specified path(s) never changed; 1 unspecified change(s)
 Exit code is 1 on any mismatch, so it composes:
 `promptx -c . --check && git commit -am "done"`.
 
-**Which tests run.** The command is chosen from the files on disk, so the folder
-does not need `--scan`: `python3 -m pytest -q` when there are Python tests (under
+**Which tests run.** The command is chosen from the files on disk (hidden and
+skipped folders aside), so the folder does not need `--scan`: `python3 -m pytest -q` when there are Python tests (under
 `tests/` or `test/`, or named `test_*.py`), otherwise `npm test`, `cargo test`,
 `go test ./...`, `bundle exec rspec`, `mvn -q test` or `./gradlew test` by the
 project file at the top level. A project that matches none of these has no tests
@@ -369,7 +369,7 @@ names files the order mentions that must be exactly as they were when the task i
 done. The prompt tells the model to leave a file off when unsure, because a file
 on neither list is still required. A file is excused only when it is on the second
 list and not on the first. Changing an excused file is unspecified and fails.
-Excused files are printed as NOT REQUIRED and are watched, even in a dot-folder.
+Excused files are printed as NOT REQUIRED and are watched.
 
 A file the model left off both lists is still required if the order mentions it,
 and the report says so. The wording of the "Do NOT" section is never read to
@@ -397,8 +397,7 @@ all of it. Both lists are ignored for an order marked CUT OFF or written as
 chained stages. Chained stages, single reply and the 4-gate build ask for no
 lists.
 
-Without a readable `LEAVE UNCHANGED:` list nothing is excused. A bare dot-file
-such as `.env` is watched only when a list or a backticked path names it.
+Without a readable `LEAVE UNCHANGED:` list nothing is excused.
 
 **Which files are mentioned:** backticked file paths, plus any indexed file whose
 name appears in the text. A name that appears only inside a longer listed path
@@ -406,10 +405,38 @@ name appears in the text. A name that appears only inside a longer listed path
 (`pytest`, `npm test`, `git diff`, `ls` and similar), folders and `::test_name`
 suffixes are not counted as files. Other commands are, so
 `./scripts/test.sh --fast` still reads as a file that never changed. Names such as
-`json.loads` count too. A named file is watched even in a dot-folder or `build/`.
+`json.loads` count too.
 A recorded work order with no readable `FILES:` list, followed by no change in a
 watched file, fails when it names none, even if the work was done in an unwatched
 one. Read the SPEC NAMED list before trusting a verdict.
+
+**Which files are watched.** An edit nobody asked for shows as UNSPECIFIED.
+Watched: every file in an ordinary folder (`vendor/` included), hidden files such
+as `.env` and `.gitignore`, and hidden folders that hold hand-written config or
+source, among them `.github/`, `.vscode/`, `.claude/`, `.cursor/`, `.husky/`,
+`.githooks/`, `.devcontainer/`, `.yarn/` and `.server/` (the full list is
+`_HIDDEN_WATCHED` in `promptx_index.py`).
+
+Not judged, because builds, installs and tools write there: `build/`, `dist/`,
+`target/`, `.next/`, `coverage/`, `node_modules/`, `site-packages/`, `Pods/`,
+`DerivedData/`, virtual environments, a Composer `vendor/`, `vendor/bundle/`,
+tool subfolders such as `.husky/_/`, `.yarn/cache/` and `.claude/worktrees/`,
+every other hidden folder, version control data and Python caches. The report
+names each skipped folder on a NOT WATCHED line (version control data and Python
+caches aside). So an edit to a committed `dist/` or inside `node_modules/` is
+**not** caught unless the order names the file. A few files that tools rewrite
+are ignored too, such as `.DS_Store`, `.coverage`, editor swap files and aider's
+history.
+
+Both lists are by name, so expect misses. A tool that writes some other hidden
+file into the project, a watched config that changes by itself (for example
+`.claude/settings.local.json` after you approve a permission), or a test run that
+rewrites a file, shows as an unspecified change.
+
+A bare hidden file such as `.env` or `.gitignore` is allowed to change only when
+the `FILES:` list names it, or the order writes it as a path (`./.env`).
+Mentioning it in the text is not enough, so "Do NOT edit `.env`" is enforced even
+with no lists, and a hand-written "Edit `.env`" with no `FILES:` list fails.
 
 **What it still cannot tell you.** If a suite was already green it stays green
 whether the agent worked or slept. Tests prove the code works; the *diff*

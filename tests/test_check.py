@@ -6,9 +6,13 @@ Stdlib only, no network. Uses temporary folders and real shell commands.
 
 import contextlib
 import io
+import json
+import os
 import pathlib
+import shutil
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -133,6 +137,166 @@ class TestCommandComesFromDisk(CheckCase):
         code, verdict = self.check()
         self.assertEqual(code, 1, verdict)
         self.assertEqual(self.ran, ["python3 -m pytest -q"] * 2)
+
+
+class WatchedFiles(CheckCase):
+    """An edit nobody asked for must show, wherever an agent is likely to make it."""
+
+    def snap(self):
+        I.snapshot(self.proj, self.cache, spec="Edit `app.py`.", with_tests=False)
+
+    def check(self, *changed):
+        """(exit code, report) after the asked-for edit and these others."""
+        for rel in ("app.py", *changed):
+            self.write(rel, "changed by the agent\n")
+        return self.cli("-c", str(self.proj), "--check", "--no-tests")
+
+    def test_hidden_files_and_folders(self):
+        rels = (".env", ".gitignore", ".github/workflows/ci.yml", ".vscode/tasks.json")
+        for rel in rels:
+            self.write(rel, "a\n")
+        self.snap()
+        code, out = self.check(*rels, ".github/workflows/new.yml")
+        self.assertEqual(code, 1, out)
+        for rel in (*rels, ".github/workflows/new.yml"):
+            self.assertIn("! " + rel, out)
+
+    def test_vendored_source_is_watched(self):
+        self.write("vendor/lib.go", "a\n")
+        self.snap()
+        code, out = self.check("vendor/lib.go", "vendor/new.go")
+        self.assertEqual(code, 1, out)
+        self.assertIn("! vendor/lib.go", out)
+        self.assertIn("! vendor/new.go", out)
+
+    def test_what_builds_and_installs_write_is_named_not_judged(self):
+        rels = ("build/out.py", "web/dist/b.js", "node_modules/p/i.js",
+                "php/vendor/pkg/a.php", "vendor/bundle/gem.rb")
+        for rel in (*rels, "php/vendor/composer/installed.json"):
+            self.write(rel, "a\n")
+        self.snap()
+        code, out = self.check(*rels)
+        self.assertEqual(code, 0, out)
+        for folder in ("build/", "web/dist/", "node_modules/", "php/vendor/",
+                       "vendor/bundle/"):
+            self.assertIn(folder, out.split("NOT WATCHED")[1])
+
+    def test_a_deleted_build_folder_is_still_named(self):
+        self.write("dist/b.js", "a\n")
+        self.snap()
+        shutil.rmtree(self.proj / "dist")
+        code, out = self.check()
+        self.assertIn("are not judged): dist/", out)
+
+    def test_tool_folders_are_not_judged_but_are_named(self):
+        self.write(".husky/pre-commit", "a\n")
+        self.write(".claude/settings.json", "a\n")
+        self.snap()
+        code, out = self.check(".claude/worktrees/f/a.py", ".husky/_/husky.sh",
+                               ".worktrees/f/a.py", ".history/a.py", ".build/x",
+                               ".dart_tool/x", ".jj/op")
+        self.assertEqual(code, 0, out)
+        for folder in (".claude/worktrees/", ".husky/_/", ".worktrees/", ".build/"):
+            self.assertIn(folder, out.split("NOT WATCHED")[1])
+
+    def test_a_marker_file_cannot_switch_off_a_config_folder(self):
+        self.snap()
+        code, out = self.check(".github/pyvenv.cfg", ".github/workflows/evil.yml")
+        self.assertEqual(code, 1, out)
+        self.assertIn("! .github/workflows/evil.yml", out)
+
+    def test_only_a_real_virtual_environment_is_skipped(self):
+        self.write("venv/pyvenv.cfg", "a\n")
+        self.snap()
+        code, out = self.check("venv/lib/site.py")
+        self.assertEqual(code, 0, out)
+        code, out = self.check("src/venv/evil.py")
+        self.assertEqual(code, 1, out)
+        self.assertIn("! src/venv/evil.py", out)
+
+    def test_every_skipped_folder_is_named(self):
+        for i in range(14):
+            self.write(f"p{i:02}/dist/b.js", "a\n")
+        self.snap()
+        code, out = self.check()
+        for i in range(14):
+            self.assertIn(f"p{i:02}/dist/", out)
+
+    def test_hand_written_hidden_folders(self):
+        rels = (".githooks/pre-push", ".gitea/workflows/ci.yml", ".forgejo/ci.yml",
+                ".woodpecker/ci.yml", ".yarn/releases/yarn.cjs", "app/.server/db.ts",
+                ".vitepress/config.ts", ".well-known/security.txt",
+                ".claude-plugin/plugin.json", ".agents/a.md")
+        for rel in rels:
+            self.write(rel, "a\n")
+        self.snap()
+        code, out = self.check(*rels)
+        self.assertEqual(code, 1, out)
+        for rel in rels:
+            self.assertIn("! " + rel, out)
+
+    def test_a_folder_watched_at_the_snapshot_stays_watched(self):
+        self.write("vendor/lib.go", "a\n")
+        self.write("env_config/prod.yaml", "a\n")
+        self.snap()
+        code, out = self.check("vendor/composer/installed.json", "vendor/evil.go",
+                               "env_config/pyvenv.cfg", "env_config/evil.yaml")
+        self.assertEqual(code, 1, out)
+        self.assertIn("! vendor/evil.go", out)
+        self.assertIn("! env_config/evil.yaml", out)
+
+    def test_naming_one_file_in_a_build_folder_does_not_judge_the_rest(self):
+        self.write("build/gen.py", "a\n")
+        self.write("build/out.js", "a\n")
+        I.snapshot(self.proj, self.cache, with_tests=False,
+                   spec="Edit `app.py` and `build/gen.py`.")
+        code, out = self.check("build/gen.py", "build/out.js", "build/new.js")
+        self.assertEqual(code, 0, out)
+
+    def test_what_tools_write_as_they_run_is_not_a_change(self):
+        self.write(".coverage", "a\n")
+        self.snap()
+        code, out = self.check(
+            ".coverage", ".coverage.host.1", ".DS_Store", ".eslintcache",
+            ".aider.chat.history.md", ".aider.tags.cache.v4/tags", ".app.py.swp",
+            ".pytest_cache/v/lastfailed", ".mypy_cache/x", ".cache/x", ".idea/workspace.xml",
+            "__pycache__/a.pyc", "node_modules/p/i.js", ".venv/x.py", ".env-3.12/pyvenv.cfg",
+            "._app.py", ".app.py.swx", ".dmypy.json", ".testmondata", ".rspec_status",
+            ".phpunit.result.cache", ".stylelintcache", ".prettiercache",
+            ".claude/scheduled_tasks.lock", ".claude/agent-memory/m.md",
+            ".claude/ralph-loop.local.md", ".cargo/registry/x", ".yarn/cache/x.zip",
+            ".yarn/install-state.gz", ".vitepress/cache/x", "env/conda-meta/history",
+            "env/lib/site.py")
+        self.assertEqual(code, 0, out)
+
+    def test_hidden_and_vendored_tests_do_not_choose_the_test_command(self):
+        self.write("package.json", "{}\n")
+        self.write(".tools/test_x.py", "x = 1\n")
+        self.write("third/vendor/test_y.py", "x = 1\n")
+        ran = []
+        with mock.patch.object(I, "run_tests", lambda root, cmd: ran.append(cmd)):
+            I.snapshot(self.proj, self.cache,
+                       spec="Edit `third/vendor/test_y.py` and `.tools/test_x.py`.")
+            I.compare(self.proj, self.cache)
+        self.assertEqual(ran, ["npm test", "npm test"])
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no named pipes here")
+    def test_a_named_pipe_does_not_hang_the_snapshot(self):
+        os.mkfifo(self.proj / "pipe")
+        worker = threading.Thread(target=self.snap, daemon=True)
+        worker.start()
+        worker.join(10)
+        self.assertFalse(worker.is_alive(), "--snap is stuck reading a pipe")
+
+    def test_a_snapshot_from_an_older_version_is_refused(self):
+        self.snap()
+        path = I.snap_path(self.proj, self.cache)
+        old = json.loads(path.read_text())
+        del old["watch"]
+        path.write_text(json.dumps(old))
+        code, out = self.check()
+        self.assertEqual(code, 2, out)
+        self.assertIn("older version", out)
 
 
 class RecordedWorkOrder(CheckCase):

@@ -39,9 +39,16 @@ Notable changes. Bug detail (symptom, diagnosis, fix) lives in
 - `--check` printed `OK` and exited 0 when the test run timed out or could not
   start. It now fails. When no tests ran it says `OK (unproven)`.
 - `--check` printed `OK` for a recorded work order that named no file and was
-  followed by no change on disk. It now fails. Dot-files and skipped folders
-  such as `build/` are not watched, so finished work done only there fails too
-  when the order names no file.
+  followed by no change on disk. It now fails. Finished work done only where
+  `--check` does not look, such as `build/`, fails too when the order
+  names no file.
+- `--check` passed unrequested edits to `.env`, `.gitignore`, CI workflows and
+  other hidden files, and to `vendor/`. Hidden files, hand-written config folders
+  such as `.github/`, and `vendor/` are now watched. Build and install output
+  (`build/`, `dist/`, `node_modules/` and the like) is still not judged, and the
+  report now names those folders. A snapshot taken by an older version is
+  refused: take a new one.
+- `--snap` hung on a named pipe in the folder.
 - `--snap` refuses a folder that does not exist.
 - A model reply that is empty, null or not JSON is now an error. It could
   crash the request or return an empty work order.
