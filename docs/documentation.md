@@ -350,8 +350,8 @@ FAIL: 1 specified path(s) never changed; 1 unspecified change(s)
 Exit code is 1 on any mismatch, so it composes:
 `promptx -c . --check && git commit -am "done"`.
 
-**Which tests run.** The command is chosen from the files on disk, so the folder
-does not need `--scan`: `python3 -m pytest -q` when there are Python tests (under
+**Which tests run.** The command is chosen from the files on disk (hidden and
+skipped folders aside), so the folder does not need `--scan`: `python3 -m pytest -q` when there are Python tests (under
 `tests/` or `test/`, or named `test_*.py`), otherwise `npm test`, `cargo test`,
 `go test ./...`, `bundle exec rspec`, `mvn -q test` or `./gradlew test` by the
 project file at the top level. A project that matches none of these has no tests
@@ -369,7 +369,7 @@ names files the order mentions that must be exactly as they were when the task i
 done. The prompt tells the model to leave a file off when unsure, because a file
 on neither list is still required. A file is excused only when it is on the second
 list and not on the first. Changing an excused file is unspecified and fails.
-Excused files are printed as NOT REQUIRED and are watched, even in a dot-folder.
+Excused files are printed as NOT REQUIRED and are watched.
 
 A file the model left off both lists is still required if the order mentions it,
 and the report says so. The wording of the "Do NOT" section is never read to
@@ -397,8 +397,7 @@ all of it. Both lists are ignored for an order marked CUT OFF or written as
 chained stages. Chained stages, single reply and the 4-gate build ask for no
 lists.
 
-Without a readable `LEAVE UNCHANGED:` list nothing is excused. A bare dot-file
-such as `.env` is watched only when a list or a backticked path names it.
+Without a readable `LEAVE UNCHANGED:` list nothing is excused.
 
 **Which files are mentioned:** backticked file paths, plus any indexed file whose
 name appears in the text. A name that appears only inside a longer listed path
@@ -406,10 +405,21 @@ name appears in the text. A name that appears only inside a longer listed path
 (`pytest`, `npm test`, `git diff`, `ls` and similar), folders and `::test_name`
 suffixes are not counted as files. Other commands are, so
 `./scripts/test.sh --fast` still reads as a file that never changed. Names such as
-`json.loads` count too. A named file is watched even in a dot-folder or `build/`.
+`json.loads` count too.
 A recorded work order with no readable `FILES:` list, followed by no change in a
 watched file, fails when it names none, even if the work was done in an unwatched
 one. Read the SPEC NAMED list before trusting a verdict.
+
+**Which files are watched.** An edit nobody asked for shows as UNSPECIFIED, hidden
+files and folders included (`.env`, `.gitignore`, `.github/`, `.vscode/`). Left
+out, because they change whenever something runs: version control data,
+`node_modules/`, virtual environments, caches such as `__pycache__/` and
+`.pytest_cache/`, `.idea/`, and files like `.DS_Store`, `.coverage`, editor swap
+files and aider's history. Build and install folders (`build/`, `dist/`,
+`target/`, `coverage/`, `vendor/`, `env/` and similar) are watched only where git
+tracks files in them; the others are printed as NOT WATCHED. A file the work
+order names is watched wherever it is. So an edit inside `node_modules/`, a
+virtual environment or an untracked `build/` is not seen unless the order names it.
 
 **What it still cannot tell you.** If a suite was already green it stays green
 whether the agent worked or slept. Tests prove the code works; the *diff*

@@ -6,9 +6,14 @@ Stdlib only, no network. Uses temporary folders and real shell commands.
 
 import contextlib
 import io
+import json
+import os
 import pathlib
+import shutil
+import subprocess
 import sys
 import tempfile
+import threading
 import unittest
 from unittest import mock
 
@@ -133,6 +138,126 @@ class TestCommandComesFromDisk(CheckCase):
         code, verdict = self.check()
         self.assertEqual(code, 1, verdict)
         self.assertEqual(self.ran, ["python3 -m pytest -q"] * 2)
+
+
+class WatchedFiles(CheckCase):
+    """An edit nobody asked for must show, wherever an agent is likely to make it."""
+
+    def snap(self):
+        I.snapshot(self.proj, self.cache, spec="Edit `app.py`.", with_tests=False)
+
+    def check(self, *changed):
+        """(exit code, report) after the asked-for edit and these others."""
+        for rel in ("app.py", *changed):
+            self.write(rel, "changed by the agent\n")
+        return self.cli("-c", str(self.proj), "--check", "--no-tests")
+
+    def git(self, *args):
+        subprocess.run(["git", "-C", str(self.proj), *args], check=True,
+                       capture_output=True)
+
+    def test_hidden_files_and_folders(self):
+        rels = (".env", ".gitignore", ".github/workflows/ci.yml", ".vscode/tasks.json")
+        for rel in rels:
+            self.write(rel, "a\n")
+        self.snap()
+        code, out = self.check(*rels, ".github/workflows/new.yml")
+        self.assertEqual(code, 1, out)
+        for rel in (*rels, ".github/workflows/new.yml"):
+            self.assertIn("! " + rel, out)
+
+    @unittest.skipUnless(shutil.which("git"), "git is not installed")
+    def test_build_and_vendor_folders_that_git_tracks(self):
+        self.write("vendor/lib.py", "a\n")
+        self.write("web/build/gen.py", "a\n")
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.snap()
+        code, out = self.check("vendor/lib.py", "vendor/new.py", "web/build/gen.py")
+        self.assertEqual(code, 1, out)
+        for rel in ("vendor/lib.py", "vendor/new.py", "web/build/gen.py"):
+            self.assertIn("! " + rel, out)
+        self.assertNotIn("NOT WATCHED", out)
+
+    @unittest.skipUnless(shutil.which("git"), "git is not installed")
+    def test_untracking_a_file_does_not_hide_an_edit_to_it(self):
+        self.write("vendor/lib.py", "a\n")
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.snap()
+        self.git("rm", "-q", "--cached", "vendor/lib.py")
+        code, out = self.check("vendor/lib.py")
+        self.assertIn("[modified]  vendor/lib.py", out)
+
+    @unittest.skipUnless(shutil.which("git"), "git is not installed")
+    def test_build_output_git_does_not_track_is_skipped_and_named(self):
+        self.write(".gitignore", "dist/\n")
+        self.git("init", "-q")
+        self.git("add", "-A")
+        self.write("dist/old.js", "a\n")
+        self.snap()
+        code, out = self.check("dist/old.js", "dist/new.js", "coverage/lcov.info")
+        self.assertEqual(code, 0, out)
+        self.assertIn("NOT WATCHED: coverage/, dist/", out)
+
+    @unittest.skipUnless(shutil.which("git"), "git is not installed")
+    def test_a_folder_holding_only_a_nested_repository_is_named(self):
+        self.write("vendor/sub/lib.py", "a\n")
+        who = ("-c", "user.name=t", "-c", "user.email=t@example.com")
+        self.git("init", "-q")
+        self.git("-C", "vendor/sub", "init", "-q")
+        self.git("-C", "vendor/sub", "add", "-A")
+        self.git("-C", "vendor/sub", *who, "commit", "-qm", "x", "--no-gpg-sign")
+        self.git("add", "-A")
+        self.snap()
+        code, out = self.check("vendor/sub/lib.py")
+        self.assertIn("NOT WATCHED: vendor/", out)
+
+    def test_without_git_build_folders_are_skipped_and_named(self):
+        self.write("build/out.py", "a\n")
+        self.snap()
+        code, out = self.check("build/out.py")
+        self.assertEqual(code, 0, out)
+        self.assertIn("NOT WATCHED: build/", out)
+
+    def test_what_tools_write_as_they_run_is_not_a_change(self):
+        self.write(".coverage", "a\n")
+        self.snap()
+        code, out = self.check(
+            ".coverage", ".coverage.host.1", ".DS_Store", ".eslintcache",
+            ".aider.chat.history.md", ".aider.tags.cache.v4/tags", ".app.py.swp",
+            ".pytest_cache/v/lastfailed", ".mypy_cache/x", ".cache/x", ".idea/workspace.xml",
+            "__pycache__/a.pyc", "node_modules/p/i.js", ".venv/x.py", ".env-3.12/pyvenv.cfg")
+        self.assertEqual(code, 0, out)
+
+    def test_hidden_and_vendored_tests_do_not_choose_the_test_command(self):
+        self.write("package.json", "{}\n")
+        self.write(".tools/test_x.py", "x = 1\n")
+        self.write("third/vendor/test_y.py", "x = 1\n")
+        ran = []
+        with mock.patch.object(I, "run_tests", lambda root, cmd: ran.append(cmd)):
+            I.snapshot(self.proj, self.cache,
+                       spec="Edit `third/vendor/test_y.py` and `.tools/test_x.py`.")
+            I.compare(self.proj, self.cache)
+        self.assertEqual(ran, ["npm test", "npm test"])
+
+    @unittest.skipUnless(hasattr(os, "mkfifo"), "no named pipes here")
+    def test_a_named_pipe_does_not_hang_the_snapshot(self):
+        os.mkfifo(self.proj / "pipe")
+        worker = threading.Thread(target=self.snap, daemon=True)
+        worker.start()
+        worker.join(10)
+        self.assertFalse(worker.is_alive(), "--snap is stuck reading a pipe")
+
+    def test_a_snapshot_from_an_older_version_is_refused(self):
+        self.snap()
+        path = I.snap_path(self.proj, self.cache)
+        old = json.loads(path.read_text())
+        del old["watch"]
+        path.write_text(json.dumps(old))
+        code, out = self.check()
+        self.assertEqual(code, 2, out)
+        self.assertIn("older version", out)
 
 
 class RecordedWorkOrder(CheckCase):

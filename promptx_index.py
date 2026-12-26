@@ -393,6 +393,7 @@ def list_indexed(cache_dir):
 # being evidence and becomes a claim to check against what actually happened.
 
 SNAP_MAX_HASH_BYTES = 2_000_000   # above this, fall back to size+mtime
+SNAP_WATCH = 2                    # which files a snapshot covers; bump when it changes
 
 
 def snap_path(root, cache_dir):
@@ -415,26 +416,83 @@ def _file_sha(path):
         return None
 
 
-def _walk_state(root, also=()):
+# What --snap and --check watch is wider than what --scan reads. Caches and tool
+# state change whenever anything runs, so watching them would fail finished work.
+_NEVER_WATCHED = {
+    ".git", ".hg", ".svn", "node_modules", "__pycache__", ".venv", "venv",
+    ".eggs", "site-packages", ".tox", ".nox", ".mypy_cache", ".pytest_cache",
+    ".ruff_cache", ".hypothesis", ".nyc_output", ".cache", ".gradle",
+    ".terraform", ".turbo", ".parcel-cache", ".angular", ".nuxt", ".svelte-kit",
+    ".direnv", ".pnpm-store", ".idea",
+}
+# Builds and installs write here, and some projects commit what is here: watched
+# only where git tracks something.
+_BUILD_DIRS = {"build", "dist", ".next", "target", "coverage", "vendor", "env",
+               ".yarn", "Pods", "DerivedData"}
+_TOOL_FILE = re.compile(r"\.git|\.DS_Store|\.coverage(\..+)?|\.eslintcache|"
+                        r"\.aider\.(chat|input|llm|tags).*|\..+\.sw[a-p]|\.#.+")
+
+
+def _git_build_files(root):
+    """Files in _BUILD_DIRS that git says are source: the tracked ones, and new
+    ones beside them. None where git cannot say."""
+    def ls(*args):
+        try:
+            p = subprocess.run(["git", "-c", "core.fsmonitor=false", "-C", str(root),
+                                "ls-files", "-z", *args], capture_output=True, timeout=60)
+        except (OSError, subprocess.TimeoutExpired):
+            return []
+        if p.returncode != 0:
+            return []
+        return [os.fsdecode(n) for n in p.stdout.split(b"\0") if n]
+
+    def build_dir(rel):                             # the outermost one it is in
+        parts = rel.split("/")[:-1]
+        if any(d in _NEVER_WATCHED for d in parts):
+            return None
+        return next(("/".join(parts[:i + 1]) for i, d in enumerate(parts)
+                     if d in _BUILD_DIRS), None)
+
+    tracked = [r for r in ls() if build_dir(r)]
+    owned = {build_dir(r) for r in tracked}
+    return tracked + [r for r in ls("--others", "--exclude-standard")
+                      if build_dir(r) in owned]
+
+
+def _walk_state(root, also=(), skipped=None):
     """{relpath: {size, mtime, sha}} for everything worth watching.
 
-    also: files the work order named. They are watched even where the walk does
-    not go (a dot-folder, build/), or they could only ever read as UNTOUCHED."""
+    also: files to watch even where the walk does not go (named by the work
+    order, or seen by the snapshot). skipped, if given, collects the build and
+    install folders left unwatched."""
     root = pathlib.Path(root).resolve()
-    state = {}
+    state, passed_over = {}, set()
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
-        dirnames[:] = [d for d in dirnames
-                       if d not in SKIP_DIRS and not d.startswith(".")]
+        here = pathlib.Path(dirpath)
+        keep = []
+        for d in dirnames:
+            if d in _BUILD_DIRS:
+                passed_over.add(str((here / d).relative_to(root)) + "/")
+            elif not (d in _NEVER_WATCHED or _TOOL_FILE.fullmatch(d)
+                      or d.startswith(".") and (here / d / "pyvenv.cfg").exists()):
+                keep.append(d)
+        dirnames[:] = keep
         for name in filenames:
-            if name.startswith("."):
+            if _TOOL_FILE.fullmatch(name):
                 continue
-            full = pathlib.Path(dirpath) / name
+            full = here / name
             try:
                 st = full.stat()
             except OSError:
                 continue
-            state[str(full.relative_to(root))] = _file_state(full, st)
-    for rel in also:
+            if stat.S_ISREG(st.st_mode):            # opening a pipe would block
+                state[str(full.relative_to(root))] = _file_state(full, st)
+    built = _git_build_files(root)
+    if skipped is not None:
+        skipped.update(d for d in passed_over
+                       if not any(r.startswith(d) and (root / r).is_file()
+                                  for r in built))
+    for rel in [*also, *built]:
         full = root / rel
         if rel in state or ".." in rel.split("/") or not full.is_file():
             continue
@@ -712,6 +770,12 @@ def _read_list(text, heading, other, entry, known, root):
     return sorted(set(paths))
 
 
+def _runner_files(files):
+    """What a test command is chosen from: not in a hidden or skipped folder."""
+    return [p for p in files
+            if not any(d.startswith(".") or d in SKIP_DIRS for d in p.split("/")[:-1])]
+
+
 def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
     """Record the baseline: file state, the spec, and the current test result."""
     root = pathlib.Path(root).resolve()
@@ -735,7 +799,7 @@ def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
     watched = sorted(set(named) | set(excused))           # a forbidden edit must show
     files = _walk_state(root, also=watched)
     # from what is on disk: a folder that was never scanned has tests too
-    cmd = test_command({"files": files})
+    cmd = test_command({"files": _runner_files(files)})
     tests = run_tests(root, cmd) if (with_tests and cmd) else None
     if tests:
         # a named file the test run itself wrote (a build) is not the agent's
@@ -747,6 +811,7 @@ def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
         "taken_at": int(time.time()),
         "vcs": idx.get("vcs"),
         "files": files,
+        "watch": SNAP_WATCH,
         "spec": spec,
         "spec_files": named,
         "listed": listed is not None,
@@ -799,8 +864,17 @@ def compare(root, cache_dir, with_tests=True):
     if not root.is_dir():
         return {"error": f"the folder no longer exists: {root}"}
 
-    after_files = _walk_state(root, also=(before.get("spec_files") or [])
-                              + (before.get("excused") or []))
+    if before.get("watch") != SNAP_WATCH:
+        return {"error": "this snapshot was taken by an older version of promptx, "
+                         "which watched fewer files. Review the changes by hand, "
+                         "then run --snap again"}
+
+    skipped = set()
+    # everything seen then is looked at again, however git or the folders changed
+    after_files = _walk_state(root, also=[*before["files"],
+                                          *(before.get("spec_files") or []),
+                                          *(before.get("excused") or [])],
+                              skipped=skipped)
     modified, added, deleted = _changed(before["files"], after_files)
     touched = set(modified) | set(added) | set(deleted)
 
@@ -811,7 +885,7 @@ def compare(root, cache_dir, with_tests=True):
     unspecified = sorted(p for p in touched if p not in named)
 
     # before and after together: deleting the tests must not switch the run off
-    cmd = test_command({"files": {**before["files"], **after_files}})
+    cmd = test_command({"files": _runner_files({**before["files"], **after_files})})
     tests_after = run_tests(root, cmd) if (with_tests and cmd) else None
 
     return {
@@ -829,6 +903,7 @@ def compare(root, cache_dir, with_tests=True):
         "spec_done": done,
         "spec_untouched": untouched,
         "unspecified": unspecified,
+        "unwatched": sorted(skipped),
         "tests_before": before.get("tests"),
         "tests_after": tests_after,
     }
@@ -860,7 +935,8 @@ def problems(rep):
     if rep["had_spec"] and not rep.get("listed") and not rep["spec_named"] and not changed:
         # no paths parsed, so "untouched" cannot catch an agent that did nothing
         found.append("nothing changed in any watched file since the work order "
-                     "was recorded (dot-files and skipped folders are not watched)")
+                     "was recorded (caches, and build folders git does not track, "
+                     "are not watched)")
     return found
 
 
@@ -914,6 +990,9 @@ def format_report(rep):
         L.append(f"  [deleted]   {p}")
     if not total:
         L.append("  nothing changed on disk")
+    if rep.get("unwatched"):
+        L.append(f"  NOT WATCHED: {', '.join(rep['unwatched'])}  "
+                 f"(build or install folders git does not track)")
     L.append("")
 
     if rep["had_spec"] and rep["unspecified"]:

@@ -140,7 +140,7 @@ class Verdict(CheckCase):
         self.assertIn("[UNTOUCHED] keep.py", out)
 
     def test_an_unchanged_file_is_watched_wherever_it_is(self):
-        """Dot-folders and dot-files are only watched when the order names them."""
+        """A named dot-file or dot-folder reads the same as any other file."""
         for rel in (".github/ci.yml", ".env"):
             with self.subTest(rel=rel):
                 self.write(rel, "a\n")
