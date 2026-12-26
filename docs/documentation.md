@@ -400,12 +400,26 @@ lists.
 Without a readable `LEAVE UNCHANGED:` list nothing is excused.
 
 **Which files are mentioned:** backticked file paths, plus any indexed file whose
-name appears in the text. A name that appears only inside a longer listed path
-(`api.py` in `tests/test_api.py`) is not counted. Test and inspection commands
-(`pytest`, `npm test`, `git diff`, `ls` and similar), folders and `::test_name`
-suffixes are not counted as files. Other commands are, so
-`./scripts/test.sh --fast` still reads as a file that never changed. Names such as
-`json.loads` count too.
+whole name appears in the text. A name that appears only inside a longer path or
+word (`api.py` in `tests/test_api.py` or `myapi.py`) is not counted.
+
+Not counted as files: folders, `::test_name` suffixes, and commands that only
+run something, for the programs promptx knows (`pytest`, `npm ci && npm run
+build`, `source .venv/bin/activate`, `python3 scripts/seed.py`, `GET /health`,
+`git push`). A command that can write (`> out.json`, `rm build/old.js`, `--fix`,
+a formatter without `--check`) still counts, and so does one for a program
+promptx does not know, which then reads as a file that never changed. A missing
+file that a test command names is still required.
+
+A mention that is not a file at `--snap` is required only when it looks like one:
+it has a common source, text or config extension, or it is a path inside a folder
+that exists. So `origin/main`, `application/json`, `os.path.join`, `/health`,
+`res.json` and a script only a run command names are printed as NOT COUNTED: they
+may appear, but nothing fails if they do not. Two limits follow. A new file with
+an unusual extension, or a new extensionless file in a new folder, is not required
+unless `FILES:` lists it. And some code names, such as `Node.js` in backticks,
+still read as files. An indexed file (one `--scan` found) that a command runs is
+required like any other mention, unless `LEAVE UNCHANGED:` lists it.
 A recorded work order with no readable `FILES:` list, followed by no change in a
 watched file, fails when it names none, even if the work was done in an unwatched
 one. Read the SPEC NAMED list before trusting a verdict.

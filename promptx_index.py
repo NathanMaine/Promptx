@@ -546,6 +546,34 @@ _CHECK_COMMAND = re.compile(
 _CAN_WRITE = re.compile(r"[<>|;&`$]|(?:^| )(?:-o\b|--(?:out|output|fix|write|junit|"
                         r"cov-report|snapshot-update|update|add-noqa)|-update\b)")
 _FILE_ARG = re.compile(r"[\w./\[\]-]+/[\w.\[\]-]+\.[A-Za-z]\w{0,4}")
+# Running something is not changing a file: a script, a server route, a shell or
+# git step that leaves file contents alone.
+_RUN_COMMAND = re.compile(
+    r"(?:\w+=\S* +)*(?:timeout +\S+ +)?(?:(?:poetry|pipenv|uv) run +)?"
+    r"(?:(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) +(?:/|https?:)\S*(?: +.*)?"
+    r"|(?:cd|source|\.|mkdir|chmod|git +(?:checkout -b|switch -c|push|pull|fetch|add"
+    r"|commit|branch)|\./\S+"
+    r"|(?:\S*/)?(?:python[\d.]*|pip3?|node|deno|bun|npm|npx|pnpm|yarn|cargo|go|make"
+    r"|docker|curl|ruby|php|java|bash|sh|zsh|uvicorn|flask|flake8|black|isort|prettier"
+    r"|eslint|tsc|jq|head|tail|wc|test|echo|sort|uniq|sleep|true))"
+    r"(?: +\S.*)?)")
+_QUOTED = re.compile(r""""[^"]*"|'[^']*'""")      # a `;` or `|` in here joins nothing
+_JOINED = re.compile(r" *(?:&&|\|\||;|\|) *")
+_HARMLESS = re.compile(r" *(?:2>&1|[12&]?> ?/dev/null)")
+# these rewrite what they are given, unless only asked to look
+_FORMATTER = re.compile(r"(?<![\w.-])(?:black|isort|autopep8|prettier|codemod)(?![\w-])"
+                        r"|/codemod\.\w+")
+# A mention that is not a file yet is required only if it looks like one.
+_NEW_FILE_EXT = CODE_EXT | DOC_EXT | CONF_EXT | {
+    ".html", ".htm", ".css", ".scss", ".sass", ".less", ".sql", ".xml", ".svg",
+    ".vue", ".svelte", ".astro", ".proto", ".graphql", ".gql", ".tf", ".csv",
+    ".ipynb", ".scala", ".ex", ".exs", ".hs", ".lua", ".dart", ".zig", ".prisma",
+    ".gradle", ".ps1", ".bat", ".conf", ".service", ".lock", ".properties",
+    ".example", ".template", ".sample", ".mdx", ".pyi", ".pyw", ".kts", ".jsonl",
+    ".ndjson", ".mts", ".cts", ".cls", ".trigger"}
+# `self.lock` and `res.json` are code, not files.
+_CODE_NAME = re.compile(r"(?:self|this|cls|process|import\.meta|req|res|resp|request"
+                        r"|response)\.[\w.]+")
 _LINT_TITLE = "## PLAN LINT: provable inconsistencies, check before executing"
 
 
@@ -563,7 +591,33 @@ def _repo_path(tok, exists):
     return re.sub(r"^(?:\.*/)+", "", tok)
 
 
-def spec_paths(text, known=(), root=None):
+def _runs(raw):
+    """The commands in `raw`, if all it does is run things; else None."""
+    parts = _JOINED.split(_HARMLESS.sub("", _QUOTED.sub("Q", raw)))
+    if all((_CHECK_COMMAND.fullmatch(p) or _RUN_COMMAND.fullmatch(p))
+           and not _CAN_WRITE.search(p)
+           and (not _FORMATTER.search(p) or re.search(r" --(?:check|diff)\b", p))
+           for p in parts):
+        return parts
+    return None
+
+
+def _looks_new(raw, tok, root):
+    """Could `tok`, which is not there, be a file the order wants made?"""
+    if "://" in raw or re.match(r"[\w.-]+:\d+/", raw) or _CODE_NAME.fullmatch(raw):
+        return False                                    # a URL, an address, code
+    if (pathlib.PurePosixPath(tok).suffix.lower() in _NEW_FILE_EXT
+            or re.fullmatch(r"(?:.*/)?\.env(?:\.[\w.]+)?", tok)):
+        return True                     # `/src/a.py` too: often meant from the top
+    if raw.startswith(("/", "~")) or "/" not in raw:    # a route, or outside
+        return False
+    try:
+        return (root / tok).parent.is_dir()
+    except OSError:
+        return False
+
+
+def spec_paths(text, known=(), root=None, asides=None):
     """Repo-relative paths a work order actually names.
 
     Backticked tokens are the reliable signal; the system prompt requires full
@@ -571,7 +625,8 @@ def spec_paths(text, known=(), root=None):
     which catches paths mentioned in prose.
 
     A name that no change could ever match would fail finished work for ever, so
-    checks and folders are not counted.
+    commands, folders, routes and the like are not counted. Those that could still
+    be a file go in `asides`: they may appear, but are not required.
     """
     if not text:
         return []
@@ -581,22 +636,35 @@ def spec_paths(text, known=(), root=None):
         root = pathlib.Path(root)
         text = text.replace(f"{root}/", "")       # absolute, but inside the project
     known = set(known)
+    asides = set() if asides is None else asides
 
     def exists(path):
-        return path in known or bool(root and (root / path).is_file())
+        try:
+            return path in known or bool(root and (root / path).is_file())
+        except OSError:                             # under a folder nobody may read
+            return False
 
     found = set()
     for m in re.finditer(r"`([^`\n]{2,120})`", text):
         raw = m.group(1).strip().removeprefix("$ ")
-        if (" " in raw and raw not in known and _CHECK_COMMAND.fullmatch(raw)
-                and not _CAN_WRITE.search(raw)):
-            # a file the check runs is required only if it is not there yet
-            if not re.match(r"(?:git|grep|rg) ", raw):
-                for arg in raw.split()[1:]:
+        runs = _runs(raw) if " " in raw and not exists(raw) else None
+        if runs:
+            under = ""                      # where `cd` has taken the commands
+            for part in runs:
+                words = part.split()
+                if words[0] == "cd" and len(words) > 1:
+                    under = words[1].rstrip("/") + "/"
+                    continue
+                if re.match(r"(?:git|grep|rg) ", part):
+                    continue
+                # a file a check needs is required if it is not there yet; one a
+                # script or server command names may appear, but is not required
+                into = found if _CHECK_COMMAND.fullmatch(part) else asides
+                for arg in part.split()[1:]:
                     path = _repo_path(arg, exists)
                     if (not arg.startswith(("-", "/", "~")) and _FILE_ARG.fullmatch(path)
-                            and not exists(path)):
-                        found.add(path)
+                            and not exists(path) and not exists(under + path)):
+                        into.add(under + path)
             continue
         tok = _repo_path(raw, exists)
         slash = "/" in raw       # asked before `./` is stripped: `./Makefile` is a path
@@ -606,7 +674,10 @@ def spec_paths(text, known=(), root=None):
             continue
         # a leading dot is not an extension: a bare `.env` stays uncounted
         if slash or re.search(r"\.\w{1,5}$", tok.lstrip(".")):
-            found.add(tok)
+            if (root is None or " " in tok or exists(tok) or _looks_new(raw, tok, root)):
+                found.add(tok)
+            else:
+                asides.add(tok)
     # a known file named only inside a longer listed path (`api.py` in
     # `tests/test_api.py`) is not a second requirement; the longer path is one
     longer = known | {p for p in found if len(p.split()) == 1}
@@ -617,7 +688,10 @@ def spec_paths(text, known=(), root=None):
         for other in longer:
             if len(other) > len(k) and k in other:
                 rest = rest.replace(other, "\0")
-        if k in rest:
+        # a whole name: `api.py` is not in `myapi.py`, nor `test` in `latest`
+        # nor `config.json` in `config.json.example`, nor `api.py` in `test_api.py`
+        if re.search(rf"(?<![A-Za-z0-9])(?<![A-Za-z0-9]_){re.escape(k)}"
+                     rf"(?![A-Za-z0-9]|[._][A-Za-z0-9])", rest):
             found.add(k)
     return sorted(found)
 
@@ -784,7 +858,8 @@ def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
     idx = index or load_index(root, cache_dir) or {}
 
     known = (idx.get("files") or {}).keys()
-    mentioned = spec_paths(spec, known, root=root)
+    aside = set()
+    mentioned = spec_paths(spec, known, root=root, asides=aside)
     listed = files_list(spec, known, root=root)
     keep = unchanged_list(spec, known, root=root)
     # A mentioned file is excused only when the order itself lists it as one to
@@ -796,6 +871,7 @@ def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
         excused = sorted(set(keep or []) - set(listed))
         off_list = sorted(set(mentioned) - set(listed) - set(excused))
         named = sorted(set(listed) | set(off_list))
+    aside -= set(named) | set(excused) | set(listed or [])
     watched = sorted(set(named) | set(excused))           # a forbidden edit must show
     skipped = set()
     files = _walk_state(root, also=watched, skipped=skipped)
@@ -816,6 +892,7 @@ def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
         "unwatched": sorted(skipped),
         "spec": spec,
         "spec_files": named,
+        "aside": sorted(aside),
         "listed": listed is not None,
         "kept": keep is not None,
         "excused": excused,
@@ -887,9 +964,13 @@ def compare(root, cache_dir, with_tests=True):
 
     named = set(before.get("spec_files") or [])
     # A named path that does not exist yet is still legitimately "named".
-    done = sorted(p for p in named if p in touched)
-    untouched = sorted(p for p in named if p not in touched)
-    unspecified = sorted(p for p in touched if p not in named)
+    aside = set(before.get("aside") or [])     # may appear, never required
+    # a folder the order wants made is done once something is put in it
+    met = {p for p in named if p in touched
+           or p not in before["files"] and any(t.startswith(p + "/") for t in touched)}
+    done = sorted(met)
+    untouched = sorted(named - met)
+    unspecified = sorted(p for p in touched if p not in named | aside)
 
     # before and after together: deleting the tests must not switch the run off
     cmd = test_command({"files": _runner_files({**before["files"], **after_files})})
@@ -908,6 +989,7 @@ def compare(root, cache_dir, with_tests=True):
         "off_list": before.get("off_list") or [],
         "spec_named": sorted(named),
         "spec_done": done,
+        "aside": sorted(aside - touched),
         "spec_untouched": untouched,
         "unspecified": unspecified,
         "unwatched": sorted(skipped),
@@ -977,6 +1059,12 @@ def format_report(rep):
             L.append("  (the FILES list says none)" if rep.get("listed")
                      else "  (no paths parsed out of the work order)")
         L.append("")
+        if rep.get("aside"):
+            L.append(f"NOT COUNTED ({len(rep['aside'])}) "
+                     f"- mentioned, but not a file at --snap")
+            for p in rep["aside"]:
+                L.append(f"  ? {p}")
+            L.append("")
         if rep.get("not_required"):
             L.append(f"NOT REQUIRED ({len(rep['not_required'])}) "
                      f"- on the LEAVE UNCHANGED list and not on FILES")
