@@ -271,10 +271,9 @@ good at execution and weak at inference, runs it.
 
 ## What's new
 
-### On `main`, not yet released
+### 0.10.0: new layout and safer scans
 
-`VERSION` still says 0.9.2. Details are in the Unreleased section of
-[CHANGELOG.md](CHANGELOG.md).
+Details are in [CHANGELOG.md](CHANGELOG.md).
 
 - `--check` runs your tests in folders that were never scanned, watches hidden
   files and hand-written config folders, and fails finished work less often over
