@@ -29,6 +29,10 @@ Notable changes. Bug detail (symptom, diagnosis, fix) lives in
   output tokens, falling back to 2400 if the server refuses. Run `install.sh` again to get the new `promptx_local.py`.
 
 ### Fixed
+- `--check` ran no tests in a folder that had not been scanned, and exited 0
+  with a failing suite. It also missed tests added after a scan. The test command
+  now comes from the files on disk, so `--snap` and `--check` run tests where
+  they did not before. A project with Python tests needs `pytest` installed.
 - A thinking model served by Ollama could spend the whole 180 s reasoning and
   return nothing. `off` was also ignored by Ollama, which reads
   `reasoning_effort`, not `chat_template_kwargs`.

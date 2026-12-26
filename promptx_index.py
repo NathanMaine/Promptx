@@ -718,7 +718,6 @@ def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
     if not root.is_dir():
         raise ValueError(f"not a directory: {root}")
     idx = index or load_index(root, cache_dir) or {}
-    cmd = test_command(idx) if idx else None
 
     known = (idx.get("files") or {}).keys()
     mentioned = spec_paths(spec, known, root=root)
@@ -735,6 +734,8 @@ def snapshot(root, cache_dir, spec=None, with_tests=True, index=None):
         named = sorted(set(listed) | set(off_list))
     watched = sorted(set(named) | set(excused))           # a forbidden edit must show
     files = _walk_state(root, also=watched)
+    # from what is on disk: a folder that was never scanned has tests too
+    cmd = test_command({"files": files})
     tests = run_tests(root, cmd) if (with_tests and cmd) else None
     if tests:
         # a named file the test run itself wrote (a build) is not the agent's
@@ -798,7 +799,6 @@ def compare(root, cache_dir, with_tests=True):
     if not root.is_dir():
         return {"error": f"the folder no longer exists: {root}"}
 
-    idx = load_index(root, cache_dir) or {}
     after_files = _walk_state(root, also=(before.get("spec_files") or [])
                               + (before.get("excused") or []))
     modified, added, deleted = _changed(before["files"], after_files)
@@ -810,7 +810,8 @@ def compare(root, cache_dir, with_tests=True):
     untouched = sorted(p for p in named if p not in touched)
     unspecified = sorted(p for p in touched if p not in named)
 
-    cmd = test_command(idx) if idx else None
+    # before and after together: deleting the tests must not switch the run off
+    cmd = test_command({"files": {**before["files"], **after_files}})
     tests_after = run_tests(root, cmd) if (with_tests and cmd) else None
 
     return {

@@ -71,7 +71,7 @@ class Verdict(CheckCase):
         self.assertNotIn("FAIL", out)
 
     def test_tests_not_run_is_said_out_loud(self):
-        I.snapshot(self.proj, self.cache)          # never scanned: no test command
+        I.snapshot(self.proj, self.cache)          # no tests on disk: no test command
         code, out = self.cli("-c", str(self.proj), "--check")
         self.assertEqual(code, 0, out)
         self.assertIn("not run", out)
@@ -89,6 +89,50 @@ class Verdict(CheckCase):
         self.assertEqual(code, 1, out)
         self.assertIn("nothing changed", out.strip().splitlines()[-1])
         self.assertIn("not watched", out.strip().splitlines()[-1])
+
+
+class TestCommandComesFromDisk(CheckCase):
+    """The scan map is optional, so it cannot decide whether tests run."""
+
+    def setUp(self):
+        super().setUp()
+        self.ran = []
+        patcher = mock.patch.object(I, "run_tests", self.failing_run)
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def failing_run(self, root, cmd, timeout=900):
+        self.ran.append(cmd)
+        return {"cmd": cmd, "returncode": 1, "summary": "1 failed", "output": ""}
+
+    def check(self):
+        code, out = self.cli("-c", str(self.proj), "--check")
+        return code, out.strip().splitlines()[-1]
+
+    def test_a_folder_that_was_never_scanned_still_runs_its_tests(self):
+        self.write("tests/test_app.py", "def test_x():\n    assert False\n")
+        I.snapshot(self.proj, self.cache, spec="Edit `app.py`.")
+        self.write("app.py", "x = 2\n")
+        code, verdict = self.check()
+        self.assertEqual(code, 1, verdict)
+        self.assertIn("tests are failing", verdict)
+        self.assertEqual(self.ran, ["python3 -m pytest -q"] * 2)    # before, after
+
+    def test_a_test_the_agent_added_after_a_scan_is_run(self):
+        I.scan(self.proj, self.cache)
+        I.snapshot(self.proj, self.cache, spec="Create `tests/test_app.py`.")
+        self.write("tests/test_app.py", "def test_x():\n    assert False\n")
+        code, verdict = self.check()
+        self.assertEqual(code, 1, verdict)
+        self.assertIn("tests are failing", verdict)
+
+    def test_deleting_the_tests_does_not_stop_the_run(self):
+        self.write("tests/test_app.py", "def test_x():\n    assert True\n")
+        I.snapshot(self.proj, self.cache, spec="Delete `tests/test_app.py`.")
+        (self.proj / "tests" / "test_app.py").unlink()
+        code, verdict = self.check()
+        self.assertEqual(code, 1, verdict)
+        self.assertEqual(self.ran, ["python3 -m pytest -q"] * 2)
 
 
 class RecordedWorkOrder(CheckCase):

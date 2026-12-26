@@ -350,6 +350,14 @@ FAIL: 1 specified path(s) never changed; 1 unspecified change(s)
 Exit code is 1 on any mismatch, so it composes:
 `promptx -c . --check && git commit -am "done"`.
 
+**Which tests run.** The command is chosen from the files on disk, so the folder
+does not need `--scan`: `python3 -m pytest -q` when there are Python tests (under
+`tests/` or `test/`, or named `test_*.py`), otherwise `npm test`, `cargo test`,
+`go test ./...`, `bundle exec rspec`, `mvn -q test` or `./gradlew test` by the
+project file at the top level. A project that matches none of these has no tests
+run, and the verdict is at best `OK (unproven)`. `--snap` and `--check` execute
+your project's code; `--no-tests` stops that.
+
 **How change is detected.** SHA-256 of file contents, falling back to
 size+mtime for files over 2 MB. Content hashing matters: `touch` fakes an mtime
 change, and an agent that rewrites a file byte-identically has not changed
