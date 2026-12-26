@@ -450,7 +450,8 @@ class NotEveryMentionIsAFile(CheckCase):
 
     def test_what_is_not_required_may_still_be_created(self):
         out = self.passes("Edit `app.py`. Create `deploy/entrypoint`.", "deploy/entrypoint")
-        self.assertIn("[changed]   deploy/entrypoint", out)
+        self.assertIn("[added]     deploy/entrypoint", out)
+        self.assertNotIn("[changed]   deploy/entrypoint", out)
 
     def test_a_file_to_leave_unchanged_may_not_be_created(self):
         spec = ("Edit `app.py`.\n\nFILES:\n- app.py\n\n"
@@ -458,6 +459,72 @@ class NotEveryMentionIsAFile(CheckCase):
         code, out = self.run_order(spec, "app.py", "deploy/entrypoint")
         self.assertEqual(code, 1, out)
         self.assertIn("! deploy/entrypoint", out)
+
+    def required(self, text, known=()):
+        self.write("src/app.py", "x\n")
+        return I.spec_paths(text, known, root=self.proj)
+
+    def test_a_path_written_from_the_top_is_still_required(self):
+        for rel in ("/src/new_module.py", "~/code/proj/src/new.py"):
+            with self.subTest(rel):
+                self.assertTrue(self.required(f"Create `{rel}`."))
+
+    def test_less_common_kinds_of_file_are_still_required(self):
+        for rel in ("nginx.conf", ".env.local", "page.mdx", "stubs.pyi",
+                    "build.gradle.kts", "data.jsonl", "k8s/app.conf",
+                    "force-app/main/Foo.cls", "types/index.mts", "deploy/api.service"):
+            with self.subTest(rel):
+                self.assertEqual(self.required(f"Create `{rel}`."), [rel])
+
+    def test_code_names_and_addresses_are_not_files(self):
+        for mention in ("self.conf", "this.lock", "process.env", "res.json",
+                        "request.json", "localhost:8000/openapi.json"):
+            with self.subTest(mention):
+                self.assertEqual(self.required(f"Use `{mention}`."), [])
+
+    def test_more_commands_that_change_no_file(self):
+        for command in ("source .venv/bin/activate && python3 -m pytest -q",
+                        ". .venv/bin/activate && pytest",
+                        "python3 -m pytest tests/ -q 2>&1 | tail -20",
+                        "curl -s localhost:8000/x | jq .",
+                        "python3 -c \"import json; json.load(open('data/x.json'))\"",
+                        "test -f src/app.py && echo ok", "wc -l src/app.py",
+                        "timeout 30 python3 scripts/smoke.py", "black --check src/app.py",
+                        "flake8 src/app.py", "git checkout -b fix/health-route",
+                        "git push origin fix/x", "mkdir -p src/utils",
+                        "chmod +x scripts/run.sh"):
+            with self.subTest(command):
+                self.assertEqual(self.required(f"Run `{command}`."), [])
+
+    def test_a_check_run_from_a_subfolder_finds_its_file(self):
+        self.write("backend/tests/test_api.py", "x\n")
+        self.assertEqual(
+            self.required("`cd backend && python3 -m pytest tests/test_api.py -q`"), [])
+        self.assertEqual(self.required("`cd backend && pytest tests/test_new.py`"),
+                         ["backend/tests/test_new.py"])
+
+    def test_a_command_that_rewrites_files_still_counts(self):
+        for command in ("python3 -m black src/app.py", "npx prettier -w src/app.py",
+                        "python3 scripts/codemod.py src/app.py", "DELETE src/old.py"):
+            with self.subTest(command):
+                self.assertTrue(self.required(f"Run `{command}`."))
+
+    @unittest.skipIf(not hasattr(os, "geteuid") or os.geteuid() == 0, "needs file modes")
+    def test_a_command_under_a_folder_that_cannot_be_read(self):
+        locked = self.tmp / "locked"
+        locked.mkdir()
+        locked.chmod(0)
+        self.addCleanup(locked.chmod, 0o700)
+        self.required(f"Run `{locked}/x/y --v`.")           # must not raise
+
+    def test_an_example_or_test_file_does_not_name_its_neighbour(self):
+        self.assertEqual(I.spec_paths("Add config.json.example. Keep test_api.py green.",
+                                      ["config.json", "api.py", "test"]), [])
+
+    def test_a_new_folder_is_done_when_something_is_put_in_it(self):
+        self.passes("Edit `app.py`. Make `bin/helpers` for the new code.\n\n"
+                    "FILES:\n- app.py\n- bin/helpers/a.py\n\nLEAVE UNCHANGED: none\n",
+                    "bin/helpers/a.py")
 
     def test_a_file_name_inside_another_word_is_not_a_mention(self):
         self.assertEqual(I.spec_paths("Fix the helper in myapi.py for the latest contest.",

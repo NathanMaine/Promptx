@@ -546,22 +546,34 @@ _CHECK_COMMAND = re.compile(
 _CAN_WRITE = re.compile(r"[<>|;&`$]|(?:^| )(?:-o\b|--(?:out|output|fix|write|junit|"
                         r"cov-report|snapshot-update|update|add-noqa)|-update\b)")
 _FILE_ARG = re.compile(r"[\w./\[\]-]+/[\w.\[\]-]+\.[A-Za-z]\w{0,4}")
-# Running something is not changing a file: a script, a server route.
+# Running something is not changing a file: a script, a server route, a shell or
+# git step that leaves file contents alone.
 _RUN_COMMAND = re.compile(
-    r"(?:\w+=\S* +)*(?:(?:poetry|pipenv|uv) run +)?"
-    r"(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS|cd|\./\S+"
+    r"(?:\w+=\S* +)*(?:timeout +\S+ +)?(?:(?:poetry|pipenv|uv) run +)?"
+    r"(?:(?:GET|POST|PUT|PATCH|DELETE|HEAD|OPTIONS) +(?:/|https?:)\S*(?: +.*)?"
+    r"|(?:cd|source|\.|mkdir|chmod|git +(?:checkout -b|switch -c|push|pull|fetch|add"
+    r"|commit|branch)|\./\S+"
     r"|(?:\S*/)?(?:python[\d.]*|pip3?|node|deno|bun|npm|npx|pnpm|yarn|cargo|go|make"
-    r"|docker|curl|ruby|php|java|bash|sh|zsh|uvicorn|flask))"
-    r" +\S.*")
+    r"|docker|curl|ruby|php|java|bash|sh|zsh|uvicorn|flask|flake8|black|isort|prettier"
+    r"|eslint|tsc|jq|head|tail|wc|test|echo|sort|uniq|sleep|true))"
+    r"(?: +\S.*)?)")
+_QUOTED = re.compile(r""""[^"]*"|'[^']*'""")      # a `;` or `|` in here joins nothing
 _JOINED = re.compile(r" *(?:&&|\|\||;|\|) *")
 _HARMLESS = re.compile(r" *(?:2>&1|[12&]?> ?/dev/null)")
-# A mention that is not a file yet is required only if it looks like one. Not
-# `.env`, `.lock` or `.service`: code writes those as `process.env`, `self.lock`.
-_NEW_FILE_EXT = (CODE_EXT | DOC_EXT | CONF_EXT - {".env"} | {
+# these rewrite what they are given, unless only asked to look
+_FORMATTER = re.compile(r"(?<![\w.-])(?:black|isort|autopep8|prettier|codemod)(?![\w-])"
+                        r"|/codemod\.\w+")
+# A mention that is not a file yet is required only if it looks like one.
+_NEW_FILE_EXT = CODE_EXT | DOC_EXT | CONF_EXT | {
     ".html", ".htm", ".css", ".scss", ".sass", ".less", ".sql", ".xml", ".svg",
     ".vue", ".svelte", ".astro", ".proto", ".graphql", ".gql", ".tf", ".csv",
     ".ipynb", ".scala", ".ex", ".exs", ".hs", ".lua", ".dart", ".zig", ".prisma",
-    ".gradle", ".ps1", ".bat"})
+    ".gradle", ".ps1", ".bat", ".conf", ".service", ".lock", ".properties",
+    ".example", ".template", ".sample", ".mdx", ".pyi", ".pyw", ".kts", ".jsonl",
+    ".ndjson", ".mts", ".cts", ".cls", ".trigger"}
+# `self.lock` and `res.json` are code, not files.
+_CODE_NAME = re.compile(r"(?:self|this|cls|process|import\.meta|req|res|resp|request"
+                        r"|response)\.[\w.]+")
 _LINT_TITLE = "## PLAN LINT: provable inconsistencies, check before executing"
 
 
@@ -581,20 +593,28 @@ def _repo_path(tok, exists):
 
 def _runs(raw):
     """The commands in `raw`, if all it does is run things; else None."""
-    parts = _JOINED.split(_HARMLESS.sub("", raw))
+    parts = _JOINED.split(_HARMLESS.sub("", _QUOTED.sub("Q", raw)))
     if all((_CHECK_COMMAND.fullmatch(p) or _RUN_COMMAND.fullmatch(p))
-           and not _CAN_WRITE.search(p) for p in parts):
+           and not _CAN_WRITE.search(p)
+           and (not _FORMATTER.search(p) or re.search(r" --(?:check|diff)\b", p))
+           for p in parts):
         return parts
     return None
 
 
 def _looks_new(raw, tok, root):
     """Could `tok`, which is not there, be a file the order wants made?"""
-    if raw.startswith(("/", "~")) or "://" in raw:     # a route, a URL, outside
+    if "://" in raw or re.match(r"[\w.-]+:\d+/", raw) or _CODE_NAME.fullmatch(raw):
+        return False                                    # a URL, an address, code
+    if (pathlib.PurePosixPath(tok).suffix.lower() in _NEW_FILE_EXT
+            or re.fullmatch(r"(?:.*/)?\.env(?:\.[\w.]+)?", tok)):
+        return True                     # `/src/a.py` too: often meant from the top
+    if raw.startswith(("/", "~")) or "/" not in raw:    # a route, or outside
         return False
-    if pathlib.PurePosixPath(tok).suffix.lower() in _NEW_FILE_EXT:
-        return True
-    return "/" in raw and (root / tok).parent.is_dir()
+    try:
+        return (root / tok).parent.is_dir()
+    except OSError:
+        return False
 
 
 def spec_paths(text, known=(), root=None, asides=None):
@@ -619,14 +639,22 @@ def spec_paths(text, known=(), root=None, asides=None):
     asides = set() if asides is None else asides
 
     def exists(path):
-        return path in known or bool(root and (root / path).is_file())
+        try:
+            return path in known or bool(root and (root / path).is_file())
+        except OSError:                             # under a folder nobody may read
+            return False
 
     found = set()
     for m in re.finditer(r"`([^`\n]{2,120})`", text):
         raw = m.group(1).strip().removeprefix("$ ")
         runs = _runs(raw) if " " in raw and not exists(raw) else None
         if runs:
+            under = ""                      # where `cd` has taken the commands
             for part in runs:
+                words = part.split()
+                if words[0] == "cd" and len(words) > 1:
+                    under = words[1].rstrip("/") + "/"
+                    continue
                 if re.match(r"(?:git|grep|rg) ", part):
                     continue
                 # a file a check needs is required if it is not there yet; one a
@@ -635,8 +663,8 @@ def spec_paths(text, known=(), root=None, asides=None):
                 for arg in part.split()[1:]:
                     path = _repo_path(arg, exists)
                     if (not arg.startswith(("-", "/", "~")) and _FILE_ARG.fullmatch(path)
-                            and not exists(path)):
-                        into.add(path)
+                            and not exists(path) and not exists(under + path)):
+                        into.add(under + path)
             continue
         tok = _repo_path(raw, exists)
         slash = "/" in raw       # asked before `./` is stripped: `./Makefile` is a path
@@ -661,7 +689,9 @@ def spec_paths(text, known=(), root=None, asides=None):
             if len(other) > len(k) and k in other:
                 rest = rest.replace(other, "\0")
         # a whole name: `api.py` is not in `myapi.py`, nor `test` in `latest`
-        if re.search(rf"(?<![A-Za-z0-9]){re.escape(k)}(?![A-Za-z0-9])", rest):
+        # nor `config.json` in `config.json.example`, nor `api.py` in `test_api.py`
+        if re.search(rf"(?<![A-Za-z0-9])(?<![A-Za-z0-9]_){re.escape(k)}"
+                     rf"(?![A-Za-z0-9]|[._][A-Za-z0-9])", rest):
             found.add(k)
     return sorted(found)
 
@@ -935,8 +965,11 @@ def compare(root, cache_dir, with_tests=True):
     named = set(before.get("spec_files") or [])
     # A named path that does not exist yet is still legitimately "named".
     aside = set(before.get("aside") or [])     # may appear, never required
-    done = sorted(p for p in named | aside if p in touched)
-    untouched = sorted(p for p in named if p not in touched)
+    # a folder the order wants made is done once something is put in it
+    met = {p for p in named if p in touched
+           or p not in before["files"] and any(t.startswith(p + "/") for t in touched)}
+    done = sorted(met)
+    untouched = sorted(named - met)
     unspecified = sorted(p for p in touched if p not in named | aside)
 
     # before and after together: deleting the tests must not switch the run off
