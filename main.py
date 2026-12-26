@@ -13,16 +13,19 @@ work order, naming files, ordering operations, and adding a verification step.
     promptx -c . "add user auth"             # include the repo tree so paths are real
     promptx -c . -x "add user auth"          # expand, then execute via opencode
     promptx --copy "add user auth"           # expand and copy to clipboard
-    promptx -m anthropic/claude-haiku-latest "..."   # pick any OpenRouter model
+    promptx -m anthropic/claude-haiku-4.5 "..."      # pick any OpenRouter model
     promptx --local "..."                    # use your own model server instead of OpenRouter
     promptx --models                         # show suggested models
+    promptx -c . --scan                      # map the code, not just file names
+    promptx -c . --snap "add user auth"      # expand and record the folder
+    promptx -c . --check                     # verify what the agent changed
 
 Expansion is one short call, so a cheap fast model is the right tool. Reasoning
 models are a poor fit here: they burn tokens thinking and leak traces into the
 output.
 
 Config via env (all optional):
-    PROMPTX_MODEL       default google/gemini-flash-latest
+    PROMPTX_MODEL       default google/gemini-2.5-flash-lite
     OPENROUTER_API_KEY  falls back to opencode's auth store
     PROMPTX_LOCAL_URL   default http://localhost:11434/v1/chat/completions (Ollama)
     PROMPTX_LOCAL_MODEL required for --local: the model your server has loaded
@@ -359,7 +362,7 @@ def main():
     ap.add_argument("--check", action="store_true",
                     help="compare -c DIR against the last --snap: what really "
                          "changed, what the spec named, and the test result "
-                         "run HERE. Exits 1 on mismatch.")
+                         "run HERE. Exits 1 on mismatch, 2 if it cannot check.")
     ap.add_argument("--no-tests", action="store_true",
                     help="with --snap/--check, skip running the test suite")
     args = ap.parse_args()

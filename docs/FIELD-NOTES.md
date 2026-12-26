@@ -369,7 +369,7 @@ coverage" now opens with `READ AS: Ensure 100% test coverage...`, so the silent
 choice is now a one-second check. An unambiguous request produces no line at
 all, verified in the same run.
 
-### E. The browser extractor is weaker than the CLI
+### ~~E. The browser extractor is weaker than the CLI~~ (SOLVED for Python)
 Client-side scanning uses regex where the CLI uses `ast`. Both share the same
 2,000-file default cap since 0.2.0, and the skip-dir/config-extension sets were
 re-synced then too (the browser scanner had been missing `.env` outlines; the
@@ -439,3 +439,20 @@ against everything sent, not just the part that was rewritten.
 
 Still regex on both sides (and the same on both sides): JS/TS, Markdown,
 config files and other languages.
+
+### F. Found by an audit, December 2026, not fixed
+
+- The hosted server accepts requests from any web page: it checks neither
+  `Origin` nor `Content-Type`.
+- `/api/expand` forwards any model id to the provider on the server's key,
+  whether or not the picker lists it.
+- A scan keeps the default values in JavaScript and TypeScript `function`
+  signatures, in both the command line and the browser.
+- The test for "does this work order already have a verification section" is a
+  word match, so an order that only mentions those words gets none added.
+- The browser and command line can outline JavaScript, Ruby and other
+  non-Python files differently.
+- The first non-heading line of a text or Markdown file goes into the map.
+- `--check` excuses nothing when `FILES:` is missing or unreadable, so an edit
+  to a file the order says to leave alone can pass.
+- `--scan` hangs on a named pipe in the folder.

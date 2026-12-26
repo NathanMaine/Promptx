@@ -2,8 +2,9 @@
 """promptx, hosted: indexes projects and turns vague requests into explicit prompts.
 
 Runs on a NAS or any always-on box so every device on the network can use it.
-All configuration comes from environment variables or a .env file (see
-.env.example): API keys, local model endpoints, which folders may be scanned.
+Configuration comes from environment variables (see .env.example): API keys,
+local model endpoints, which folders may be scanned. Run by hand, only the two
+API keys are also read from a .env file.
 
     python3 server.py --port 7331 --host 0.0.0.0
 """
@@ -865,7 +866,7 @@ __BACKLINK__
 <div class="hist" id="hist" hidden><h2>Earlier</h2><div id="hlist"></div></div>
 
 <footer><b>promptx v__VERSION__</b> · <b>When to use it:</b> building or changing files, anywhere the agent needs a precise spec.
-<b>When not to:</b> audits and code review, since promptx sees file names but not contents, so ask your agent directly for those.
+<b>When not to:</b> audits and code review, since promptx does not see code bodies, so ask your agent directly for those.
 Always read the expansion before running it; it commits confidently to one reading of an ambiguous request.</footer>
 
 <script>

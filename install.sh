@@ -72,7 +72,6 @@ elif [ -f "$HOME/.local/share/opencode/auth.json" ] \
 else
     echo "    none found. Either:"
     echo "      export OPENROUTER_API_KEY=sk-or-v1-...   (get one at openrouter.ai/keys)"
-    echo "      or copy .env.example to .env and fill it in"
     echo "      or use  promptx --local  to run against your own hardware"
 fi
 

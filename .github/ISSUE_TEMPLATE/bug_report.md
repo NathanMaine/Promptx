@@ -25,7 +25,7 @@ promptx --folders
 
 Paste the output. Whether an index exists (and how old it is) changes the
 answer more than anything else. Without one, promptx sees filenames only and
-will correctly refuse questions about what the code says.
+cannot answer questions about what the code says.
 
 ## Setup
 
