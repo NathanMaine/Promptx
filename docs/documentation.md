@@ -412,25 +412,31 @@ one. Read the SPEC NAMED list before trusting a verdict.
 
 **Which files are watched.** An edit nobody asked for shows as UNSPECIFIED.
 Watched: every file in an ordinary folder (`vendor/` included), hidden files such
-as `.env` and `.gitignore`, and the hidden folders that hold hand-written config:
-`.github/`, `.gitlab/`, `.circleci/`, `.buildkite/`, `.husky/`, `.devcontainer/`,
-`.vscode/`, `.claude/`, `.cursor/`, `.cargo/`, `.config/`, `.mvn/`, `.storybook/`
-and `.changeset/`.
+as `.env` and `.gitignore`, and hidden folders that hold hand-written config or
+source, among them `.github/`, `.vscode/`, `.claude/`, `.cursor/`, `.husky/`,
+`.githooks/`, `.devcontainer/`, `.yarn/` and `.server/` (the full list is
+`_HIDDEN_WATCHED` in `promptx_index.py`).
 
 Not judged, because builds, installs and tools write there: `build/`, `dist/`,
 `target/`, `.next/`, `coverage/`, `node_modules/`, `site-packages/`, `Pods/`,
 `DerivedData/`, virtual environments, a Composer `vendor/`, `vendor/bundle/`,
-`.husky/_/`, `.claude/worktrees/`, every other hidden folder, version control
-data and Python caches. The report names those folders on a NOT WATCHED line
-(version control data and Python caches aside). So an edit to a committed
-`dist/` or inside `node_modules/` is **not** caught unless the order names the
-file. A few files that tools rewrite are ignored too, such as `.DS_Store`,
-`.coverage`, editor swap files and aider's history. A file the work order names
-is watched wherever it is.
+tool subfolders such as `.husky/_/`, `.yarn/cache/` and `.claude/worktrees/`,
+every other hidden folder, version control data and Python caches. The report
+names each skipped folder on a NOT WATCHED line (version control data and Python
+caches aside). So an edit to a committed `dist/` or inside `node_modules/` is
+**not** caught unless the order names the file. A few files that tools rewrite
+are ignored too, such as `.DS_Store`, `.coverage`, editor swap files and aider's
+history.
 
-A tool that writes a hidden file into the project, or edits a watched config
-(for example `.claude/settings.local.json` after you approve a permission), shows
-as an unspecified change.
+Both lists are by name, so expect misses. A tool that writes some other hidden
+file into the project, a watched config that changes by itself (for example
+`.claude/settings.local.json` after you approve a permission), or a test run that
+rewrites a file, shows as an unspecified change.
+
+A bare hidden file such as `.env` or `.gitignore` is allowed to change only when
+the `FILES:` list names it, or the order writes it as a path (`./.env`).
+Mentioning it in the text is not enough, so "Do NOT edit `.env`" is enforced even
+with no lists, and a hand-written "Edit `.env`" with no `FILES:` list fails.
 
 **What it still cannot tell you.** If a suite was already green it stays green
 whether the agent worked or slept. Tests prove the code works; the *diff*

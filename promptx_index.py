@@ -416,15 +416,24 @@ def _file_sha(path):
         return None
 
 
-# What --snap and --check watch is not what --scan reads. The aim: every place an
-# agent edits by hand, and nothing that changes by itself. Git is not asked: what
-# it tracks or ignores can be changed by the very agent being checked.
+# What --snap and --check watch is not what --scan reads: watch where code and
+# config are written by hand, leave out what changes by itself. Both lists are by
+# name and cannot be complete, so the report says what it skipped. Git is not
+# asked: what it tracks or ignores can be changed by the very agent being checked.
 #
 # Hidden folders that hold hand-written config. Any other hidden folder is taken
 # to be a tool's state.
 _HIDDEN_WATCHED = {".github", ".gitlab", ".circleci", ".buildkite", ".husky",
                    ".devcontainer", ".vscode", ".claude", ".cursor", ".cargo",
-                   ".config", ".mvn", ".storybook", ".changeset"}
+                   ".config", ".mvn", ".storybook", ".changeset", ".githooks",
+                   ".gitea", ".forgejo", ".woodpecker", ".yarn", ".ebextensions",
+                   ".platform", ".well-known", ".server", ".vitepress", ".vuepress",
+                   ".claude-plugin", ".agents"}
+# Written by tools inside folders that are otherwise watched.
+_TOOL_SUBDIRS = {("vendor", "bundle"), (".husky", "_"), (".claude", "worktrees"),
+                 (".claude", "agent-memory"), (".cargo", "registry"), (".cargo", "git"),
+                 (".yarn", "cache"), (".yarn", "unplugged"), (".yarn", "__virtual__"),
+                 (".vitepress", "cache")}
 # Builds and installs write here.
 _OUTPUT_DIRS = {"build", "dist", ".next", "target", "coverage", "node_modules",
                 "site-packages", "Pods", "DerivedData"}
@@ -435,7 +444,8 @@ _VENV_NAME = re.compile(r"\.?(venv|env)([-._].*)?")
 _TOOL_FILE = re.compile(
     r"\.git|\.DS_Store|\._.+|\..+\.sw[a-px]|\.#.+|\.coverage(\..+)?|\.eslintcache|"
     r"\.dmypy\.json|\.testmondata.*|\.rspec_status|\.phpunit\.result\.cache|"
-    r"\.aider\.(chat|input|llm|tags).*")
+    r"\.aider\.(chat|input|llm|tags).*|\.stylelintcache|\.prettiercache|"
+    r"install-state\.gz|scheduled_tasks\.lock|ralph-loop\.local\.md")
 
 
 def _written_by_tools(folder):
@@ -446,30 +456,31 @@ def _written_by_tools(folder):
     if name.startswith(".") and name not in _HIDDEN_WATCHED:
         return True
     # the name and the marker both, so a stray marker cannot hide another folder
-    if _VENV_NAME.fullmatch(name) and (folder / "pyvenv.cfg").exists():
+    if _VENV_NAME.fullmatch(name) and ((folder / "pyvenv.cfg").exists()
+                                       or (folder / "conda-meta").is_dir()):
         return True
     if name == "vendor":            # Composer installs here; other vendoring is source
         return (folder / "composer" / "installed.json").exists()
-    return ((parent, name) in {("vendor", "bundle"), (".husky", "_"),
-                               (".claude", "worktrees")})
+    return (parent, name) in _TOOL_SUBDIRS
 
 
-def _walk_state(root, also=(), skipped=None):
+def _walk_state(root, also=(), skipped=None, held=()):
     """{relpath: {size, mtime, sha}} for everything worth watching.
 
     also: files to watch even where the walk does not go (named by the work
     order, or seen by the snapshot). skipped, if given, collects the folders
-    left unwatched."""
+    left unwatched. held: folders to walk whatever they look like now."""
     root = pathlib.Path(root).resolve()
     state = {}
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         here = pathlib.Path(dirpath)
         keep = []
         for d in dirnames:
-            if not _written_by_tools(here / d):
+            rel = (here / d).relative_to(root).as_posix()
+            if rel in held or not _written_by_tools(here / d):
                 keep.append(d)
             elif skipped is not None and d not in _QUIET_DIRS:
-                skipped.add((here / d).relative_to(root).as_posix() + "/")
+                skipped.add(rel + "/")
         dirnames[:] = keep
         for name in filenames:
             if _TOOL_FILE.fullmatch(name):
@@ -862,11 +873,15 @@ def compare(root, cache_dir, with_tests=True):
 
     # named at both ends: a folder deleted since the snapshot is still unwatched
     skipped = set(before.get("unwatched") or [])
+    # a folder watched then stays watched: a marker added since cannot hide it
+    then = tuple(skipped)
+    held = {p.as_posix() for rel in before["files"] if not rel.startswith(then)
+            for p in pathlib.PurePosixPath(rel).parents}
     # everything seen then is looked at again, however the folders have changed
     after_files = _walk_state(root, also=[*before["files"],
                                           *(before.get("spec_files") or []),
                                           *(before.get("excused") or [])],
-                              skipped=skipped)
+                              skipped=skipped, held=held)
     modified, added, deleted = _changed(before["files"], after_files)
     touched = set(modified) | set(added) | set(deleted)
 
@@ -983,10 +998,8 @@ def format_report(rep):
     if not total:
         L.append("  nothing changed on disk")
     if rep.get("unwatched"):
-        folders = rep["unwatched"]
-        more = f" and {len(folders) - 10} more" if len(folders) > 10 else ""
-        L.append(f"  NOT WATCHED: {', '.join(folders[:10])}{more}  "
-                 f"(changes there are not judged)")
+        L.append(f"  NOT WATCHED (changes there are not judged): "
+                 f"{', '.join(rep['unwatched'])}")
     L.append("")
 
     if rep["had_spec"] and rep["unspecified"]:

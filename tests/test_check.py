@@ -179,14 +179,14 @@ class WatchedFiles(CheckCase):
         self.assertEqual(code, 0, out)
         for folder in ("build/", "web/dist/", "node_modules/", "php/vendor/",
                        "vendor/bundle/"):
-            self.assertIn(folder, out.split("NOT WATCHED:")[1])
+            self.assertIn(folder, out.split("NOT WATCHED")[1])
 
     def test_a_deleted_build_folder_is_still_named(self):
         self.write("dist/b.js", "a\n")
         self.snap()
         shutil.rmtree(self.proj / "dist")
         code, out = self.check()
-        self.assertIn("NOT WATCHED: dist/", out)
+        self.assertIn("are not judged): dist/", out)
 
     def test_tool_folders_are_not_judged_but_are_named(self):
         self.write(".husky/pre-commit", "a\n")
@@ -197,7 +197,7 @@ class WatchedFiles(CheckCase):
                                ".dart_tool/x", ".jj/op")
         self.assertEqual(code, 0, out)
         for folder in (".claude/worktrees/", ".husky/_/", ".worktrees/", ".build/"):
-            self.assertIn(folder, out.split("NOT WATCHED:")[1])
+            self.assertIn(folder, out.split("NOT WATCHED")[1])
 
     def test_a_marker_file_cannot_switch_off_a_config_folder(self):
         self.snap()
@@ -214,12 +214,44 @@ class WatchedFiles(CheckCase):
         self.assertEqual(code, 1, out)
         self.assertIn("! src/venv/evil.py", out)
 
-    def test_a_long_list_of_skipped_folders_is_cut_short(self):
+    def test_every_skipped_folder_is_named(self):
         for i in range(14):
             self.write(f"p{i:02}/dist/b.js", "a\n")
         self.snap()
         code, out = self.check()
-        self.assertIn("and 4 more", out)
+        for i in range(14):
+            self.assertIn(f"p{i:02}/dist/", out)
+
+    def test_hand_written_hidden_folders(self):
+        rels = (".githooks/pre-push", ".gitea/workflows/ci.yml", ".forgejo/ci.yml",
+                ".woodpecker/ci.yml", ".yarn/releases/yarn.cjs", "app/.server/db.ts",
+                ".vitepress/config.ts", ".well-known/security.txt",
+                ".claude-plugin/plugin.json", ".agents/a.md")
+        for rel in rels:
+            self.write(rel, "a\n")
+        self.snap()
+        code, out = self.check(*rels)
+        self.assertEqual(code, 1, out)
+        for rel in rels:
+            self.assertIn("! " + rel, out)
+
+    def test_a_folder_watched_at_the_snapshot_stays_watched(self):
+        self.write("vendor/lib.go", "a\n")
+        self.write("env_config/prod.yaml", "a\n")
+        self.snap()
+        code, out = self.check("vendor/composer/installed.json", "vendor/evil.go",
+                               "env_config/pyvenv.cfg", "env_config/evil.yaml")
+        self.assertEqual(code, 1, out)
+        self.assertIn("! vendor/evil.go", out)
+        self.assertIn("! env_config/evil.yaml", out)
+
+    def test_naming_one_file_in_a_build_folder_does_not_judge_the_rest(self):
+        self.write("build/gen.py", "a\n")
+        self.write("build/out.js", "a\n")
+        I.snapshot(self.proj, self.cache, with_tests=False,
+                   spec="Edit `app.py` and `build/gen.py`.")
+        code, out = self.check("build/gen.py", "build/out.js", "build/new.js")
+        self.assertEqual(code, 0, out)
 
     def test_what_tools_write_as_they_run_is_not_a_change(self):
         self.write(".coverage", "a\n")
@@ -230,7 +262,11 @@ class WatchedFiles(CheckCase):
             ".pytest_cache/v/lastfailed", ".mypy_cache/x", ".cache/x", ".idea/workspace.xml",
             "__pycache__/a.pyc", "node_modules/p/i.js", ".venv/x.py", ".env-3.12/pyvenv.cfg",
             "._app.py", ".app.py.swx", ".dmypy.json", ".testmondata", ".rspec_status",
-            ".phpunit.result.cache")
+            ".phpunit.result.cache", ".stylelintcache", ".prettiercache",
+            ".claude/scheduled_tasks.lock", ".claude/agent-memory/m.md",
+            ".claude/ralph-loop.local.md", ".cargo/registry/x", ".yarn/cache/x.zip",
+            ".yarn/install-state.gz", ".vitepress/cache/x", "env/conda-meta/history",
+            "env/lib/site.py")
         self.assertEqual(code, 0, out)
 
     def test_hidden_and_vendored_tests_do_not_choose_the_test_command(self):
