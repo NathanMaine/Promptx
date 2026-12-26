@@ -842,7 +842,7 @@ details.more[open]>summary svg{transform:rotate(90deg)}
   border-left:3px solid var(--accent-primary);border-radius:var(--radius-md);padding:10px 12px;
   font-size:var(--text-sm)}
 .guide.warn{border-left-color:var(--warn-line);background:var(--lint-bg)}
-@media (min-width:1024px){.guide{max-height:152px;overflow-y:auto}}
+@media (min-width:1024px){.guide{max-height:max(152px,calc(100vh - 560px));overflow-y:auto}}
 .gout{margin-top:4px;font-weight:500}
 .guide ul{margin:6px 0 0;padding-left:18px}.guide li{margin-top:2px}
 .gwarn li{color:var(--lint-text)}
@@ -1888,7 +1888,7 @@ async function run(){const q=$('q').value.trim();if(!q||$('go').disabled)return;
   $('go').disabled=true;$('go').innerHTML='<span class="spin"></span>';
   $('out').hidden=false;$('empty').hidden=true;$('res').innerHTML='';$('res').appendChild(codeBox('Thinking…',true));
   $('res').querySelector('pre').className='';
-  toolbar('',model,true,'');$('again').hidden=true;drawLint($('olint'),[]);
+  toolbar('',(MODELS.find(x=>x[0]===model)||[,model])[1],true,'');$('again').hidden=true;drawLint($('olint'),[]);
   try{const r=await fetch('/api/expand',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({request:q,model,dir,opts:OPTS})});const d=await r.json();
     if(d.error){show(d.error,model,true)}else{const tag=((MODELS.find(x=>x[0]===model)||[,model])[1])+' · '+styleTag(d.opts)+' · v'+d.version;

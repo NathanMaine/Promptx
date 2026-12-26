@@ -457,7 +457,7 @@ async function run(){
   const goLabel=$('go').innerHTML;
   $('go').disabled=true;$('go').innerHTML='<span class="spin"></span>';
   $('out').hidden=false;$('res').textContent='Thinking…';$('res').className='';
-  $('meta').textContent=model;$('copy').hidden=true;readAs('');
+  $('meta').textContent=label(model);$('copy').hidden=true;readAs('');
   try{
     const r=await fetch('/api/expand',{method:'POST',headers:{'Content-Type':'application/json'},
       body:JSON.stringify({request:q,model,dir})});
