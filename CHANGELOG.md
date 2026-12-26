@@ -23,6 +23,19 @@ Notable changes. Bug detail (symptom, diagnosis, fix) lives in
   "Not Found" for `inclusionai/ling-3.0-flash:free` on 2026-12-26.
 
 ### Changed
+- Both web pages have a new layout. On the hosted page the controls are on the
+  left and the result on the right (stacked in a window narrower than 1024 px),
+  the project folder and model list are in a top bar, the map opens in a dialog,
+  and each chained stage is a card with its own Done box and Copy stage button.
+  The local page is one centred card.
+- Both pages now start light and no longer follow the system's dark setting. A
+  toggle switches to dark and the browser remembers it; the local page has one
+  for the first time.
+- Renamed on the hosted page: **Pick folder on this computer** is **Local
+  folder…**, **View project map** is **View map**, and **Show the instructions
+  sent to the model** is **Show instructions**. A single result is copied with
+  **Copy prompt** above it.
+- Pressing Expand again while a request is running does nothing.
 - Work orders now carry two lists: `FILES:` (files to create, change or delete,
   or `none`) and `LEAVE UNCHANGED:` (named files that must stay as they are). `--check`
   excuses a file that is on the second and not the first, so obeying "Do NOT

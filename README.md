@@ -48,20 +48,21 @@ your whole network. Python standard library only.
 
 ## Prompt styles
 
-Pick one style per prompt on the hosted page (step 2), then add any add-ons.
+Pick one style per prompt under **Output shape** on the hosted page, then add
+any add-ons.
 Not sure which? Type your request and press **Autopilot**: your local model
 suggests a style, add-ons, language and format, with one reason each. It is
 only a suggestion: change anything, or press Undo. Autopilot appears only when
 a local vLLM model is configured, and it never calls a paid API.
 
-![Autopilot's suggestion for a feature request: 4-gate build with Verify first and Ask before guessing, one reason per choice, and an Undo button](docs/img/promptx-autopilot.png)
+![Autopilot's suggestion for a small feature: a work order with Verify first, one reason per choice, and an Undo button](docs/img/promptx-autopilot.png)
 
 Each example below is one real run of Qwen3.8 Flash-Next on a
 demo to-do app, December 2026, trimmed for length, with dashes replaced by
 colons. They predate the `FILES:` and `LEAVE UNCHANGED:` lists that a work
 order now carries.
 
-![Step 2 of the hosted page with the 4-gate build style and Loop guard selected, and the panel explaining what the combination does](docs/img/promptx-styles.png)
+![The hosted page with the 4-gate build shape and Loop guard selected, and the panel explaining what the combination does](docs/img/promptx-styles.png)
 
 | Style | Use it when | You get |
 |---|---|---|
@@ -282,6 +283,7 @@ good at execution and weak at inference, runs it.
 - Scans never read through a symlinked file.
 - Local models are asked not to think unless `PROMPTX_LOCAL_THINKING=on`.
 - The local page refuses requests from other web pages.
+- Both web pages have a new layout. They start light, with a dark toggle.
 
 ### 0.9.0: Autopilot
 
@@ -428,17 +430,21 @@ promptx-web          # opens http://localhost:7331
 ```
 
 A request box, a remembered project folder, a model picker with notes on what
-each model is good at, and your recent expansions.
+each model is good at, your recent expansions, and a light/dark toggle.
 
 ### Hosted page
 
-![Step 2 of the hosted page: a request with vague words flagged, the MiniCPM coder preset, and the guide explaining the combination](docs/img/promptx-request.png)
+![A request with vague words flagged, the MiniCPM coder preset, and the panel explaining the combination](docs/img/promptx-request.png)
 
 Run `server.py` on a NAS or any always-on box and it's a bookmark from your
 phone, your laptop, anywhere on the LAN. Besides the cloud models, the picker
 offers two free local engines on your own hardware: a vLLM slot (quicker, one
 model loaded at a time) and an Ollama slot (always loaded). Either slot takes
 any OpenAI-compatible endpoint through environment variables.
+
+The controls are on the left and the result on the right; in a window narrower
+than 1024 px they stack. Both web pages start light, whatever your system is set
+to. The button at the top right switches to dark, and the browser remembers it.
 
 [docs/deployment.md](docs/deployment.md) covers the Docker deployment (the
 image tag is the version, so update and rollback are a tag change) and a
@@ -454,14 +460,13 @@ browser on your network may be able to as well. Read
 ## Output styles (hosted page)
 
 Pick a **shape** (one), any **add-ons**, a **language** level and a
-**format**. A panel called **What this combination does** explains, as you
-click, what the combination will produce and warns about combinations that
-fight each other or overload a small model. **Show the instructions sent to
-the model** displays the exact system prompt and message.
+**format**. A panel called **What this combination does**, above the
+**Expand prompt** button, explains as you click what the combination will produce and warns about combinations that
+fight each other or overload a small model. **Show instructions** displays the exact system prompt and message.
 
-**Autopilot** (next to Preset) fills all of this in for you. Your local vLLM
+**Autopilot** (beside the Request box) fills all of this in for you. Your local vLLM
 model reads the request and picks a shape, add-ons, language and format, with
-a short reason for each, shown above the options. Change anything you like;
+a short reason for each, shown under the request. Change anything you like;
 **Undo** restores what you had, including any text you typed in More
 afterwards. It runs only on your own model (never a paid API), with thinking
 off, and if the model is unreachable or gives an unusable answer your
@@ -496,7 +501,7 @@ the official STE dictionary.
 **More**: Role, Audience / background, Exclude, Examples, and What went wrong
 last time. These go into your message, never into the system prompt.
 
-![Step 3: chained-stage output split into one box per stage, with the stop rules attached and a Copy button](docs/img/promptx-stages.png)
+![Chained-stage output split into one card per stage, each with a Done box, a Copy stage button and the stop rules](docs/img/promptx-stages.png)
 
 **Guarantees in code, not by sampling.** If Loop guard is on and the model
 leaves the stop rules out, promptx adds the standard ones and says so. For an
@@ -562,11 +567,11 @@ promptx --folders            # what's indexed, how many files, when scanned
 promptx -c . --scan --push   # also upload the map to the hosted instance
 ```
 
-![Step 1: an indexed project and its map summary](docs/img/promptx-project-map.png)
+![The map summary of a demo project, opened with View map](docs/img/promptx-project-map.png)
 
-**On the hosted page**, step 1 does the same: **Scan folder** for folders the
-server can see, or **Pick folder on this computer** to scan a folder in your
-browser and upload only the map. **View project map** shows what was indexed.
+**On the hosted page**, the folder box in the top bar does the same: **Scan
+folder** for folders the server can see, or **Local folder…** to scan a folder in
+your browser and upload only the map. **View map** shows what was indexed.
 Since 0.7.0 both paths build the same map for Python files: the browser sends
 names and signatures only (no function bodies or values) and the server parses
 them with the command line's code.
@@ -708,7 +713,7 @@ seconds beats a wrong implementation you catch in an hour.
 |---|---|
 | [main.py](main.py) | The command-line tool. Installed as `promptx`. |
 | [web.py](web.py) | Local browser page. Installed as `promptx-web`. |
-| [server.py](server.py) | The hosted page: three steps, model descriptions, history, and the JSON API. |
+| [server.py](server.py) | The hosted page: its interface, model descriptions, history, and the JSON API. |
 | [promptx_styles.py](promptx_styles.py) | Output styles, the combination guide, the vague-word lint, stage splitting, the map summary, and presets. |
 | [promptx_index.py](promptx_index.py) | The structural indexer behind `--scan` and the map. |
 | [promptx_local.py](promptx_local.py) | Calls to your own model server: the thinking setting, its time limits, and the retry when a server rejects it. |
