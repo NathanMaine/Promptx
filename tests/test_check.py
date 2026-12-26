@@ -402,6 +402,68 @@ class NamedPathsCanBeSatisfied(CheckCase):
         self.check("Edit `src/app.py`.\n" + lint, "src/app.py")
 
 
+class NotEveryMentionIsAFile(CheckCase):
+    """A route, a type or a command must not fail finished work for ever."""
+
+    def run_order(self, spec, *edits):
+        """(exit code, report) after the work `spec` asks for, plus `edits`."""
+        self.write("app.py", "x = 1\n")
+        self.write("bin/tool", "x\n")
+        I.scan(self.proj, self.cache)
+        I.snapshot(self.proj, self.cache, spec=spec, with_tests=False)
+        for rel in edits:
+            self.write(rel, "changed\n")
+        return self.cli("-c", str(self.proj), "--check", "--no-tests")
+
+    def passes(self, spec, *edits):
+        with self.subTest(spec):
+            code, out = self.run_order(spec, "app.py", *edits)
+            self.assertEqual(code, 0, out)
+            return out
+
+    def test_routes_types_and_scripts_beside_a_files_list(self):
+        out = self.passes("1. Fix `app.py` so `GET /health` returns `application/json`.\n"
+                          "2. Smoke test with `python3 scripts/smoke.py`.\n\n"
+                          "FILES:\n- app.py\n\nLEAVE UNCHANGED: none\n")
+        self.assertIn("NOT COUNTED", out)
+        self.assertIn("? application/json", out)
+        self.assertIn("? scripts/smoke.py", out)
+
+    def test_things_that_only_look_like_paths(self):
+        for mention in ("Rebase on `origin/main`.", "Use `os.path.join`.",
+                        "Read `process.env`.", "Serve `/health`.", "Add `@types/node`.",
+                        "Set `config.DEBUG`.", "See `https://example.com/a.html`."):
+            self.passes("Edit `app.py`. " + mention)
+
+    def test_commands_that_only_run_something(self):
+        for command in ("`npm ci && npm run build`", "`python3 app.py 2>&1 | grep ok`",
+                        "`cd web && node server.js`", "`uvicorn app:app --reload`",
+                        "`pytest -q 2>&1`", "`curl -s localhost:8000/health`"):
+            self.passes(f"Edit `app.py`. Run {command}.")
+
+    def test_a_missing_file_is_still_required(self):
+        for rel in ("src/new.py", "bin/serve", "docs/guide.md"):
+            with self.subTest(rel):
+                code, out = self.run_order(f"Edit `app.py`. Create `{rel}`.", "app.py")
+                self.assertEqual(code, 1, out)
+                self.assertIn("[UNTOUCHED] " + rel, out)
+
+    def test_what_is_not_required_may_still_be_created(self):
+        out = self.passes("Edit `app.py`. Create `deploy/entrypoint`.", "deploy/entrypoint")
+        self.assertIn("[changed]   deploy/entrypoint", out)
+
+    def test_a_file_to_leave_unchanged_may_not_be_created(self):
+        spec = ("Edit `app.py`.\n\nFILES:\n- app.py\n\n"
+                "LEAVE UNCHANGED:\n- deploy/entrypoint\n")
+        code, out = self.run_order(spec, "app.py", "deploy/entrypoint")
+        self.assertEqual(code, 1, out)
+        self.assertIn("! deploy/entrypoint", out)
+
+    def test_a_file_name_inside_another_word_is_not_a_mention(self):
+        self.assertEqual(I.spec_paths("Fix the helper in myapi.py for the latest contest.",
+                                      ["api.py", "test"]), [])
+
+
 class CommandsInAWorkOrder(unittest.TestCase):
     def test_a_command_that_can_write_still_requires_something(self):
         for spec in ("Run `cat > src/schema.py <<'EOF'`.", "`python3 -m app > docs/schema.json`",

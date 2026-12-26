@@ -48,6 +48,11 @@ Notable changes. Bug detail (symptom, diagnosis, fix) lives in
   (`build/`, `dist/`, `node_modules/` and the like) is still not judged, and the
   report now names those folders. A snapshot taken by an older version is
   refused: take a new one.
+- `--check` failed finished work over routes, MIME types, code names such as
+  `os.path.join`, commands such as `python3 scripts/seed.py`, and an indexed file
+  name found inside a longer word. These are no longer required files; the report
+  lists the ones it did not count. A new extensionless file in a new folder is
+  no longer required unless `FILES:` lists it.
 - `--snap` hung on a named pipe in the folder.
 - `--snap` refuses a folder that does not exist.
 - A model reply that is empty, null or not JSON is now an error. It could
