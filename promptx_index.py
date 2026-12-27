@@ -24,6 +24,7 @@ import hashlib
 import json
 import os
 import pathlib
+import posixpath
 import re
 import stat
 import subprocess
@@ -539,7 +540,8 @@ _CHECK_COMMAND = re.compile(
     r"(?:(?:poetry|pipenv|uv) run +)?"
     r"(?:(?:\S*/)?(?:python[\d.]* +-m +)?(?:pytest|unittest|mypy)"
     r"|(?:npm|pnpm|yarn|bun) +(?:run +)?test(?::[\w-]+)?"
-    r"|(?:cargo|go|make) +test|git +(?:diff|status|log|show)|ruff +check"
+    r"|(?:cargo|go|make|mix|dotnet) +test|git +(?:diff|status|log|show)|ruff +check"
+    r"|(?:bundle +exec +)?(?:(?:\S*/)?(?:rspec|jest|vitest|phpunit)|rails +test)"
     r"|grep|rg|ls|cat)"
     r"(?: +.*)?")
 # redirects, pipes, chains, and flags that write a file
@@ -574,6 +576,18 @@ _NEW_FILE_EXT = CODE_EXT | DOC_EXT | CONF_EXT | {
 # `self.lock` and `res.json` are code, not files.
 _CODE_NAME = re.compile(r"(?:self|this|cls|process|import\.meta|req|res|resp|request"
                         r"|response)\.[\w.]+")
+# ...but `response.py` is a file: nobody calls an attribute that
+_MODULE_EXT = (CODE_EXT - {".c", ".h"}) | {".pyi", ".md"}
+# names whose ending is over five letters; `.example` only after a first ending,
+# because `users.sample` is a method
+_LONG_NAME = re.compile(r"\.env\.[\w.]+|.+\.(?:svelte|astro|graphql|prisma|gradle"
+                        r"|markdown|ndjson)|.+\.\w{1,5}\.(?:example|sample|template)")
+# quoted for what it says: an HTTP header, or a media type with parameters
+_HEADER = re.compile(r"(?:(?:[A-Z][A-Za-z]*(?:-[A-Za-z0-9]+)*|[a-z]+(?:-[a-z0-9]+)+): "
+                     r"|(?:application|text|image|audio|video|multipart)/[\w.+-]+ *;).*")
+# served over HTTP at least as often as written, so `/openapi.json` is a route
+_SERVED_EXT = {".json", ".jsonl", ".ndjson", ".yaml", ".yml", ".xml", ".txt", ".csv",
+               ".html", ".htm", ".svg"}
 _LINT_TITLE = "## PLAN LINT: provable inconsistencies, check before executing"
 
 
@@ -604,13 +618,17 @@ def _runs(raw):
 
 def _looks_new(raw, tok, root):
     """Could `tok`, which is not there, be a file the order wants made?"""
-    if "://" in raw or re.match(r"[\w.-]+:\d+/", raw) or _CODE_NAME.fullmatch(raw):
+    suffix = pathlib.PurePosixPath(tok).suffix.lower()
+    if ("://" in raw or re.match(r"[\w.-]+:\d+/", raw)
+            or (_CODE_NAME.fullmatch(raw) and suffix not in _MODULE_EXT)):
         return False                                    # a URL, an address, code
-    if (pathlib.PurePosixPath(tok).suffix.lower() in _NEW_FILE_EXT
-            or re.fullmatch(r"(?:.*/)?\.env(?:\.[\w.]+)?", tok)):
+    # `/config/app.json` is meant from the top only if there is a config folder
+    served = raw.startswith("/") and suffix in _SERVED_EXT
+    if not served and (suffix in _NEW_FILE_EXT
+                       or re.fullmatch(r"(?:.*/)?\.env(?:\.[\w.]+)?", tok)):
         return True                     # `/src/a.py` too: often meant from the top
-    if raw.startswith(("/", "~")) or "/" not in raw:    # a route, or outside
-        return False
+    if (raw.startswith(("/", "~")) and not served) or "/" not in (tok if served else raw):
+        return False                                    # a route, or outside
     try:
         return (root / tok).parent.is_dir()
     except OSError:
@@ -653,7 +671,8 @@ def spec_paths(text, known=(), root=None, asides=None):
             for part in runs:
                 words = part.split()
                 if words[0] == "cd" and len(words) > 1:
-                    under = words[1].rstrip("/") + "/"
+                    under = posixpath.normpath(words[1])
+                    under = "" if under == "." else under + "/"
                     continue
                 if re.match(r"(?:git|grep|rg) ", part):
                     continue
@@ -666,6 +685,8 @@ def spec_paths(text, known=(), root=None, asides=None):
                             and not exists(path) and not exists(under + path)):
                         into.add(under + path)
             continue
+        if _HEADER.fullmatch(raw) and not any(map(_FILE_ARG.fullmatch, raw.split())):
+            continue
         tok = _repo_path(raw, exists)
         slash = "/" in raw       # asked before `./` is stripped: `./Makefile` is a path
         if not tok or tok.endswith("/") or (" " in tok and not slash):
@@ -673,7 +694,7 @@ def spec_paths(text, known=(), root=None, asides=None):
         if root is not None and (root / tok).is_dir():
             continue
         # a leading dot is not an extension: a bare `.env` stays uncounted
-        if slash or re.search(r"\.\w{1,5}$", tok.lstrip(".")):
+        if slash or re.search(r"\.\w{1,5}$", tok.lstrip(".")) or _LONG_NAME.fullmatch(tok):
             if (root is None or " " in tok or exists(tok) or _looks_new(raw, tok, root)):
                 found.add(tok)
             else:
