@@ -517,10 +517,11 @@ with no lists, and a hand-written "Edit `.env`" with no `FILES:` list fails. Thi
 holds for names with no second extension: `.env.local` counts when merely
 mentioned.
 
-**[PARTIAL] Known wrong readings.** `cd` into a quoted folder (`cd "my dir" &&
-pytest tests/x.py`) loses the folder name, and a test runner not listed above,
-such as `tox`, turns the whole command into a required "file". Both fail
-finished work.
+**[PARTIAL] Known wrong readings.** A test runner not listed above, such as
+`tox`, turns the whole command into a required "file", and `cd my\ dir` with a
+backslash is not understood. Both fail finished work. A quoted path with a space
+is required only if it starts in a folder that exists, so one in a new folder is
+not.
 
 **What it still cannot tell you.** If a suite was already green it stays green
 whether the agent worked or slept. Tests prove the code works; the *diff*

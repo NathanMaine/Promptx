@@ -298,7 +298,22 @@ folder after `cd` was joined as written.
 fails, and finished work passes.
 
 **Still open.** The same shapes exist for names nobody has listed: another test
-runner, another long extension, or `cd` into a quoted folder.
+runner or another long extension.
+
+### 13. Every quoted argument was read as the letter Q
+**Found:** December 2026, while testing the fix above · **Fixed:** same month
+
+**Symptom.** `cd "my dir" && pytest tests/x.py` required `Q/tests/x.py`, which
+no change can create. Worse and unnoticed, `pytest "tests/x.py"` required
+nothing, so skipped work passed.
+
+**Diagnosis.** Quoted strings were swapped for `Q` so that a `;` or `>` inside
+them would not split or condemn a command, and the swapped text was also what
+the file names were read from.
+
+**Fix.** The command is still judged with quotes masked; its words get the
+quoted text back. A quoted path with a space counts only if it starts in a
+folder that exists, so a test filter such as `-m "a or b/c.py"` stays a filter.
 
 ---
 

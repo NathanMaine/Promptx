@@ -606,13 +606,24 @@ def _repo_path(tok, exists):
 
 
 def _runs(raw):
-    """The commands in `raw`, if all it does is run things; else None."""
-    parts = _JOINED.split(_HARMLESS.sub("", _QUOTED.sub("Q", raw)))
+    """(command, words) for each command in `raw`, if all it does is run things;
+    else None. The command is judged with its quoted strings masked; the words
+    have them back, without the quotes."""
+    quoted = []
+
+    def mask(m):
+        quoted.append(m[0][1:-1])
+        return f"\0{len(quoted) - 1}\0"
+
+    def unmask(word):
+        return re.sub("\0(\\d+)\0", lambda m: quoted[int(m[1])], word)
+
+    parts = _JOINED.split(_HARMLESS.sub("", _QUOTED.sub(mask, raw)))
     if all((_CHECK_COMMAND.fullmatch(p) or _RUN_COMMAND.fullmatch(p))
            and not _CAN_WRITE.search(p)
            and (not _FORMATTER.search(p) or re.search(r" --(?:check|diff)\b", p))
            for p in parts):
-        return parts
+        return [(p, [unmask(w) for w in p.split()]) for p in parts]
     return None
 
 
@@ -662,14 +673,26 @@ def spec_paths(text, known=(), root=None, asides=None):
         except OSError:                             # under a folder nobody may read
             return False
 
+    def file_arg(path, under):
+        """Is this word of a command a file path?"""
+        if not _FILE_ARG.fullmatch(path.replace(" ", "_")):
+            return False
+        if " " not in path:
+            return True
+        # it was quoted: a path only if it starts in a folder that is there, so
+        # that `-m "not slow or see a/b.py"` stays a message
+        try:
+            return bool(root and (root / under / path.split("/")[0]).is_dir())
+        except OSError:
+            return False
+
     found = set()
     for m in re.finditer(r"`([^`\n]{2,120})`", text):
         raw = m.group(1).strip().removeprefix("$ ")
         runs = _runs(raw) if " " in raw and not exists(raw) else None
         if runs:
             under = ""                      # where `cd` has taken the commands
-            for part in runs:
-                words = part.split()
+            for part, words in runs:
                 if words[0] == "cd" and len(words) > 1:
                     under = posixpath.normpath(words[1])
                     under = "" if under == "." else under + "/"
@@ -679,9 +702,9 @@ def spec_paths(text, known=(), root=None, asides=None):
                 # a file a check needs is required if it is not there yet; one a
                 # script or server command names may appear, but is not required
                 into = found if _CHECK_COMMAND.fullmatch(part) else asides
-                for arg in part.split()[1:]:
+                for arg in words[1:]:
                     path = _repo_path(arg, exists)
-                    if (not arg.startswith(("-", "/", "~")) and _FILE_ARG.fullmatch(path)
+                    if (not arg.startswith(("-", "/", "~")) and file_arg(path, under)
                             and not exists(path) and not exists(under + path)):
                         into.add(under + path)
             continue

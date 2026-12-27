@@ -13,6 +13,9 @@ Notable changes. Bug detail (symptom, diagnosis, fix) lives in
 - `--check` failed finished work when the order quoted a header such as
   `Content-Type: application/json`, a route such as `/openapi.json`, a test run
   such as `bundle exec rspec spec/x_spec.rb`, or `cd ./folder && pytest ...`.
+- A quoted argument in a test run was lost. `--check` passed work that skipped
+  `pytest "tests/test_x.py"`, and failed finished work for
+  `cd "my dir" && pytest tests/x.py`.
 - An order recorded before this change keeps its old list of files. Run
   `--snap` again.
 

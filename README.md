@@ -640,8 +640,8 @@ REQUIRED list. See the
 [documentation](docs/documentation.md) for the exact rule.
 
 **[PARTIAL]** `--check` reads the order's text, and two shapes still fail
-finished work: `cd` into a quoted folder (`cd "my dir" && ...`), and a test
-runner it does not know, such as `tox`.
+finished work: a test runner it does not know, such as `tox`, and `cd my\ dir`
+written with a backslash (quotes work).
 
 ---
 

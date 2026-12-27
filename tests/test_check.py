@@ -592,6 +592,40 @@ class NotEveryMentionIsAFile(CheckCase):
             self.skipped_fails(f"Edit `app.py`. Run `{command}`.", rel)
             self.passes(f"Edit `app.py`. Run `{command}`.", rel)
 
+    def test_a_quoted_folder_after_cd_is_read(self):
+        self.write("my dir/notes.txt", "x\n")
+        for command, rel in (('cd "my dir" && pytest tests/test_one.py',
+                              "my dir/tests/test_one.py"),
+                             ("cd 'my dir' && pytest tests/test_two.py",
+                              "my dir/tests/test_two.py"),
+                             ('cd "my dir"/sub && pytest tests/test_three.py',
+                              "my dir/sub/tests/test_three.py")):
+            self.skipped_fails(f"Edit `app.py`. Run `{command}`.", rel)
+            self.passes(f"Edit `app.py`. Run `{command}`.", rel)
+
+    def test_a_quoted_test_file_is_still_required(self):
+        for command, rel in (('pytest "tests/test_double.py"', "tests/test_double.py"),
+                             ("pytest 'tests/test_single.py' -q", "tests/test_single.py")):
+            self.skipped_fails(f"Edit `app.py`. Run `{command}`.", rel)
+            self.passes(f"Edit `app.py`. Run `{command}`.", rel)
+
+    def test_text_inside_quotes_is_not_read_as_a_command_or_a_file(self):
+        for command in ('python3 -c "import a; a.f(1 > 0)"', 'grep "a/b.py|c" app.py',
+                        'echo "see docs/missing.md"',
+                        'pytest -k "one or two"'):
+            self.passes(f"Edit `app.py`. Run `{command}`.")
+
+    def test_a_quoted_path_with_a_space_is_still_required(self):
+        self.write("my dir/tests/__init__.py", "")
+        for command, rel in (('pytest "my dir/tests/test_space.py"',
+                              "my dir/tests/test_space.py"),
+                             ('cd "my dir" && pytest "tests/test under.py"',
+                              "my dir/tests/test under.py")):
+            self.skipped_fails(f"Edit `app.py`. Run `{command}`.", rel)
+            self.passes(f"Edit `app.py`. Run `{command}`.", rel)
+        # a message that happens to end like a path is not one
+        self.passes("Edit `app.py`. Run `pytest -m \"not slow or see a/b.py\"`.")
+
 
 class CommandsInAWorkOrder(unittest.TestCase):
     def test_a_command_that_can_write_still_requires_something(self):
