@@ -477,3 +477,6 @@ config files and other languages.
 - `--check` excuses nothing when `FILES:` is missing or unreadable, so an edit
   to a file the order says to leave alone can pass.
 - `--scan` hangs on a named pipe in the folder.
+- The hosted server does not check input types: a JSON body of `[1]`, or a
+  number for `dir`, closes the connection with no reply.
+- There is no CI. The tests run only by hand.

@@ -12,6 +12,28 @@ All three are Python 3.9+ standard library only. No pip, no venv, no lockfile.
 That constraint is deliberate: `server.py` has to run on a NAS whose Python you
 do not control.
 
+```mermaid
+flowchart LR
+    U["Your request"] --> CLI["main.py: promptx"]
+    U --> WEB["web.py: promptx-web"]
+    U --> SRV["server.py: hosted page"]
+    IDX["promptx_index.py: scan, map, snap, check"] --- CLI
+    IDX --- WEB
+    IDX --- SRV
+    STY["promptx_styles.py: styles, lint, presets"] --- SRV
+    CLI --> M["OpenRouter or your own model server"]
+    WEB --> M
+    SRV --> M
+    SRV --> DS["DeepSeek, optional"]
+    CLI -->|"--scan --push"| SRV
+    CLI -->|"--snap, then --check"| V["Verdict and exit code"]
+```
+
+Calls to your own model server go through `promptx_local.py` in all three.
+
+To check a change: `python3 -m unittest discover -s tests` (standard library
+only, no network). There is no CI.
+
 ---
 
 ## The CLI (`promptx`)
@@ -163,6 +185,9 @@ The page plus a small JSON API: `/api/expand`, `/api/autopilot`, `/api/lint`,
 **`GET /`** (or `/index.html`) → the HTML page. The other GET routes are `/api/folders`,
 `/api/version` and `/api/presets`; anything else returns 404.
 
+**[PARTIAL]** Input types are not checked. A JSON body that is not an object, or
+a `dir` that is not a string, closes the connection with no reply.
+
 **`POST /api/expand`**
 
 ```json
@@ -297,6 +322,8 @@ A symlinked file is listed by name and never read, wherever it points. A target
 inside the project is mapped under its own name. A map stored by an older version
 shows file names only until it is scanned again. A map pushed by an older version
 is not cleaned and still holds what it read through links: run `--push` again.
+
+**[PARTIAL]** A named pipe in the folder makes a scan hang.
 
 Refresh is incremental. A file whose size **and** mtime match the cached entry
 is reused untouched, so re-scanning after editing two files parses two files.
@@ -490,6 +517,11 @@ with no lists, and a hand-written "Edit `.env`" with no `FILES:` list fails. Thi
 holds for names with no second extension: `.env.local` counts when merely
 mentioned.
 
+**[PARTIAL] Known wrong readings.** `cd` into a quoted folder (`cd "my dir" &&
+pytest tests/x.py`) loses the folder name, and a test runner not listed above,
+such as `tox`, turns the whole command into a required "file". Both fail
+finished work.
+
 **What it still cannot tell you.** If a suite was already green it stays green
 whether the agent worked or slept. Tests prove the code works; the *diff*
 proves the agent did something. Read both.
@@ -524,6 +556,7 @@ just the two API keys from the file.
 | `PROMPTX_MAX_FILES` | indexer | `2000`: files recorded in a `--scan` index |
 | `PROMPTX_MAX_RENDER_CHARS` | indexer | `240000`: rendered map size (~60K tokens) |
 | `PROMPTX_HOSTED_URL` | `main.py` (`--push`) | `http://localhost:7331` |
+| `PROMPTX_BIN` | `install.sh` | `~/bin`: where `promptx` and `promptx-web` are installed |
 
 Note the naming split: `server.py` uses `SPARK_*` (kept from the original
 setup so existing configs keep working) while the other two use `LOCAL_*`.
