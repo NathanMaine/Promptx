@@ -3,6 +3,19 @@
 Notable changes. Bug detail (symptom, diagnosis, fix) lives in
 [docs/FIELD-NOTES.md](docs/FIELD-NOTES.md); this is the summary.
 
+## Unreleased
+
+### Fixed
+- `--check` passed work that skipped a new file named like `response.py` or
+  `process.py`, or ending in `.env.example`, `.env.production`, `.svelte`,
+  `.graphql`, `.prisma`, `.gradle` or `config.json.example`. Those are required
+  again.
+- `--check` failed finished work when the order quoted a header such as
+  `Content-Type: application/json`, a route such as `/openapi.json`, a test run
+  such as `bundle exec rspec spec/x_spec.rb`, or `cd ./folder && pytest ...`.
+- An order recorded before this change keeps its old list of files. Run
+  `--snap` again.
+
 ## 0.10.0 - 2026-12-26
 
 ### Security

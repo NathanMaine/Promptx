@@ -80,12 +80,11 @@ def _project_roots(value):
 
 
 PROJECT_ROOTS = _project_roots(os.getenv("PROMPTX_ROOTS", ""))
-# The container bind-mounts this project at /app, so /app/.index and
-# <script dir>/.index are THE SAME directory on disk. Resolving it from the
-# script's own location instead of hardcoding /app means the container and a
-# bare host process share one index store; they used to disagree, and the
-# host process silently saw zero indexed folders because /app does not exist
-# outside the container.
+# In the container the code is at /app and docker-compose.yml mounts ./.index
+# at /app/.index, the same folder a bare host process uses as <script dir>/.index.
+# Resolving it from the script's location keeps the two on one index store; they
+# used to disagree, and the host process saw zero indexed folders because /app
+# does not exist outside the container.
 _DEFAULT_INDEX = (pathlib.Path("/app/.index") if pathlib.Path("/app").is_dir()
                   else pathlib.Path(__file__).resolve().parent / ".index")
 INDEX_DIR = pathlib.Path(os.getenv("PROMPTX_INDEX_DIR", str(_DEFAULT_INDEX)))

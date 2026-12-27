@@ -639,6 +639,10 @@ forgot to put on `FILES:` can end up on `LEAVE UNCHANGED:`, so read the NOT
 REQUIRED list. See the
 [documentation](docs/documentation.md) for the exact rule.
 
+**[PARTIAL]** `--check` reads the order's text, and two shapes still fail
+finished work: `cd` into a quoted folder (`cd "my dir" && ...`), and a test
+runner it does not know, such as `tox`.
+
 ---
 
 ## When to use it, and when not to
@@ -721,6 +725,9 @@ seconds beats a wrong implementation you catch in an hour.
 | [tests/](tests/) | Standard-library unit tests: `python3 -m unittest discover -s tests`. |
 | [Dockerfile](Dockerfile) + [docker-compose.yml](docker-compose.yml) | The hosted deployment; the image tag carries the version. |
 | [install.sh](install.sh) | Installer. |
+| [.env.example](.env.example) | Template for every setting the hosted page and Docker Compose read. |
+| [scripts/pre-commit](scripts/pre-commit) + [scripts/install-hooks.sh](scripts/install-hooks.sh) | Optional commit hook that blocks anything shaped like a live key. Each clone installs it once. |
+| [AUDIT_AND_PLAN.md](AUDIT_AND_PLAN.md) | Historical audit record, with a status note at the top. |
 | [systemd/promptx.service](systemd/promptx.service) | Keeps `server.py` alive across reboots without Docker. |
 | [scripts/add-promptx-tile.sh](scripts/add-promptx-tile.sh) | Adds a promptx tile to a containerized nginx dashboard. |
 | [scripts/autopilot-report.py](scripts/autopilot-report.py) | Runs 12 sample requests through a server's Autopilot and prints each suggestion and its timing. |

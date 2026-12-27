@@ -279,6 +279,27 @@ and a live expansion still carrying its verification gate.
   own SSH command and killed the session: **a trap already written down in
   my own notes.** Kill by PID.
 
+### 12. `--check` misread six kinds of backticked text
+**Found:** December 2026, by having a second model try to refute past changes ·
+**Fixed:** same month
+
+**Symptom.** Two false passes: a requested `response.py` or `.env.example` that
+was never written still passed. Four false failures: a quoted header, a route
+with a file ending, `bundle exec rspec ...` and `cd ./backend && ...` each
+became a "file" that no change could satisfy.
+
+**Diagnosis.** Six separate shortcuts in reading a name. Anything starting
+`response.` was taken for code; endings over five letters were never examined;
+any spaced text with a slash counted as a path; a known extension outranked a
+leading slash; an unknown test runner made the whole command a path; and the
+folder after `cd` was joined as written.
+
+**Fix.** One narrow rule for each, with a test in both directions: skipped work
+fails, and finished work passes.
+
+**Still open.** The same shapes exist for names nobody has listed: another test
+runner, another long extension, or `cd` into a quoted folder.
+
 ---
 
 ## OPEN
@@ -456,3 +477,6 @@ config files and other languages.
 - `--check` excuses nothing when `FILES:` is missing or unreadable, so an edit
   to a file the order says to leave alone can pass.
 - `--scan` hangs on a named pipe in the folder.
+- The hosted server does not check input types: a JSON body of `[1]`, or a
+  number for `dir`, closes the connection with no reply.
+- There is no CI. The tests run only by hand.

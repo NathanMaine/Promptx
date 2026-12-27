@@ -530,6 +530,68 @@ class NotEveryMentionIsAFile(CheckCase):
         self.assertEqual(I.spec_paths("Fix the helper in myapi.py for the latest contest.",
                                       ["api.py", "test"]), [])
 
+    def skipped_fails(self, spec, rel):
+        with self.subTest(spec):
+            code, out = self.run_order(spec, "app.py")
+            self.assertEqual(code, 1, out)
+            self.assertIn("[UNTOUCHED] " + rel, out)
+
+    def test_a_new_file_named_like_an_object_is_required(self):
+        for rel in ("response.py", "process.py", "request.go", "response.md"):
+            self.skipped_fails(f"Edit `app.py`. Create `{rel}`.", rel)
+            self.passes(f"Edit `app.py`. Create `{rel}`.", rel)
+
+    def test_a_new_file_with_a_long_ending_is_required(self):
+        for rel in (".env.example", ".env.production", "Card.svelte", "schema.graphql",
+                    "schema.prisma", "build.gradle", "config.json.example"):
+            self.skipped_fails(f"Edit `app.py`. Create `{rel}`.", rel)
+            self.passes(f"Edit `app.py`. Create `{rel}`.", rel)
+
+    def test_a_long_method_name_is_still_not_a_file(self):
+        for mention in ("users.sample", "schema.properties", "this.template",
+                        "user.service", "process.env.NODE_ENV"):
+            self.passes(f"Edit `app.py` to use `{mention}`.")
+
+    def test_a_header_or_media_type_is_not_a_file(self):
+        for value in ("Content-Type: application/json", "Accept: text/html",
+                      "content-type: application/json", "application/json; charset=utf-8"):
+            self.passes(f"Edit `app.py` to send `{value}`.")
+            self.passes(f"Edit `app.py` to send `{value}`.\n\nFILES:\n- app.py\n\n"
+                        "LEAVE UNCHANGED: none\n")
+
+    def test_a_route_with_a_file_ending_is_not_a_file(self):
+        for route in ("/openapi.json", "/sitemap.xml", "/api/v1/users.json"):
+            self.passes(f"Edit `app.py` to serve `{route}`.")
+
+    def test_a_data_file_written_from_the_top_of_a_real_folder_is_required(self):
+        self.write("config/old.json", "{}\n")
+        self.skipped_fails("Edit `app.py`. Create `/config/new.json`.", "config/new.json")
+
+    def test_a_test_run_does_not_become_a_file(self):
+        """A runner's command is treated like pytest's: the test file it names
+        is the requirement, never the whole command, which nothing can change."""
+        for command, rel in (("bundle exec rspec spec/user_spec.rb", "spec/user_spec.rb"),
+                             ("rspec spec/order_spec.rb", "spec/order_spec.rb"),
+                             ("bundle exec rails test test/a_test.rb", "test/a_test.rb"),
+                             ("jest src/a.test.js", "src/a.test.js"),
+                             ("vitest run src/b.test.ts", "src/b.test.ts"),
+                             ("vendor/bin/phpunit tests/ATest.php", "tests/ATest.php"),
+                             ("mix test test/a_test.exs", "test/a_test.exs"),
+                             ("dotnet test tests/App/AppTests.cs", "tests/App/AppTests.cs")):
+            self.skipped_fails(f"Edit `app.py`. Run `{command}`.", rel)
+            self.passes(f"Edit `app.py`. Run `{command}`.", rel)
+        # a line number is read off a file that is there
+        self.write("spec/user_spec.rb", "old\n")     # an edit writes "changed"
+        self.passes("Edit `app.py`. Run `rspec spec/user_spec.rb:12`.", "spec/user_spec.rb")
+
+    def test_the_folder_after_cd_is_written_plainly(self):
+        self.write("backend/tests/test_old.py", "old\n")
+        for command, rel in (("cd ./backend && pytest tests/test_new.py",
+                              "backend/tests/test_new.py"),
+                             ("cd . && pytest tests/test_top.py", "tests/test_top.py")):
+            self.skipped_fails(f"Edit `app.py`. Run `{command}`.", rel)
+            self.passes(f"Edit `app.py`. Run `{command}`.", rel)
+
 
 class CommandsInAWorkOrder(unittest.TestCase):
     def test_a_command_that_can_write_still_requires_something(self):

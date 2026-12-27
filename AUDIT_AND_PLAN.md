@@ -4,6 +4,15 @@
 items have been fixed since. See [CHANGELOG.md](CHANGELOG.md) for what changed
 and [docs/FIELD-NOTES.md](docs/FIELD-NOTES.md) for the main open problems.
 
+**Status note, 2026-12-27.** Read the tables below as history, not as a to-do
+list. Since that day: F2 (the `FILES:` lists) was merged, the local page now
+checks `Host` and `Origin` (F5), the test command is chosen from the files on
+disk (F20), and hidden files are watched (F15). Rechecked and still open: F6
+(input types), F9 (no CI), F10 (1 ruff error with its default rules of that
+time, 3 mypy errors). Still unchanged in the code: F8 (no process group for the
+test run) and F12 (index and snapshot files are not written atomically). F13
+(duplicated prompt and reply code) stands; F16 was not rechecked.
+
 Two runs, both 2026-12-23. Run 1 started at `a95dadd` (0.9.2) and is merged (PR #7).
 Run 2 started at `0246fef` on branch `audit/remediation-2026-12-23-run2`.
 
