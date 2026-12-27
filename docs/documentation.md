@@ -34,6 +34,14 @@ Calls to your own model server go through `promptx_local.py` in all three.
 To check a change: `python3 -m unittest discover -s tests` (standard library
 only, no network). There is no CI.
 
+One test fails if a tracked file holds a private or VPN address, or a NAS share
+path such as a numbered volume. Use a placeholder host name in examples. It also
+rejects names that only you know are private. Add each one to your clone's git
+config, which is never committed: `git config --add promptx.private my-host`.
+
+`test_huge_default_is_fast` has a 10 second limit, so it can fail on a heavily
+loaded machine. Check the load before treating it as a regression.
+
 ---
 
 ## The CLI (`promptx`)

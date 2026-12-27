@@ -315,6 +315,18 @@ the file names were read from.
 quoted text back. A quoted path with a space counts only if it starts in a
 folder that exists, so a test filter such as `-m "a or b/c.py"` stays a filter.
 
+### 14. The test against personal values published them
+**Found:** December 2026, by a sweep of the repository before a sync · **Fixed:** same month
+
+**Symptom.** A test kept one person's network, user name and models out of the
+shipped files. It passed, while publishing all of them.
+
+**Diagnosis.** The values to reject were written into the test, and the test
+skipped its own file.
+
+**Fix.** It rejects any private or VPN address and any NAS share path, and checks
+itself too. Names only their owner knows come from the clone's git config.
+
 ---
 
 ## OPEN
@@ -335,9 +347,8 @@ fixed, because the model may know something the map does not (that is how
 bug 8 happened in the first place).
 
 The residue that genuinely needs judgement ("is this approach *good*?")
-remains open as an opt-in model audit, and wants the strongest cheap model
-(Haiku 4.5), not the weakest. An unskeptical model asked to audit will
-rubber-stamp.
+remains open as an opt-in model audit, and wants a capable model, not the
+cheapest. An unskeptical model asked to audit will rubber-stamp.
 
 ### ~~B. Nothing compares what changed against what was specified~~ (SOLVED)
 ### ~~C. Silent scope creep is invisible~~ (SOLVED)
