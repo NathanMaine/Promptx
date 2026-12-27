@@ -714,8 +714,16 @@ class PortableConfig(unittest.TestCase):
         self.assertIn("PROMPTX_SPARK_VLLM_MODEL", err)
 
     # Everything tracked ships to new users and must not carry one person's
-    # network, user or models.
+    # network, user or models. Names that only their owner knows are private
+    # too, so they are not written here. Add each to the clone's own config:
+    #   git config --add promptx.private some-hostname
     PERSONAL_OK = set()
+    SETUP_SPECIFIC = (
+        # a private or VPN address
+        r"(?<![\d.])(?:10\.\d{1,3}|192\.168|172\.(?:1[6-9]|2\d|3[01])"
+        r"|100\.(?:6[4-9]|[7-9]\d|1[01]\d|12[0-7]))\.\d{1,3}\.\d{1,3}(?!\d|\.\d)",
+        r"/volume\d",  # a NAS share
+    )
 
     def test_no_setup_specific_values_in_shipped_files(self):
         import subprocess
@@ -724,15 +732,19 @@ class PortableConfig(unittest.TestCase):
                                    text=True, timeout=10, check=True).stdout.split()
         except (OSError, subprocess.SubprocessError):
             self.skipTest("git not available")
-        files = [f for f in files if f not in self.PERSONAL_OK and f != "tests/test_styles.py"]
+        private = subprocess.run(["git", "-C", str(ROOT), "config", "--get-all", "promptx.private"],
+                                 capture_output=True, text=True, timeout=10).stdout.splitlines()
+        patterns = [*self.SETUP_SPECIFIC, *(re.escape(word) for word in private if word)]
+        files = [f for f in files if f not in self.PERSONAL_OK]
         self.assertIn("server.py", files)
         for f in files:
             try:
                 text = (ROOT / f).read_text(encoding="utf-8")
             except (OSError, UnicodeDecodeError):
                 continue
-            for needle in ("10.0.4.", "/volume1", "Natron", "uncensored", "KAT-Coder", "DGX"):
-                self.assertNotIn(needle, text, f"{needle!r} in {f}")
+            for pattern in patterns:
+                found = re.search(pattern, text)
+                self.assertIsNone(found, found and f"{found[0]!r} in {f}")
 
     def test_back_link_only_when_home_url_set(self):
         def page(home):
